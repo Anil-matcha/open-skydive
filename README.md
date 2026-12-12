@@ -971,6 +971,7 @@ Grok Bot: paid SaaS product.
 |---|---|---|---|
 | [open-grok-bot](https://github.com/Anil-matcha/open-grok-bot) | Open-source alternative to Grok bot with a FastAPI API, Next.js UI, governed computer use, Docker/remote runtimes, approvals, connectors, and local-first state. | See repo | ★ 30 |
 | [open-dots](https://github.com/Anil-matcha/open-dots) | Open-source, self-hosted AI agent workspace and alternative to OpenAI Dots, Meta Muse, Grok Bot, Instinct, Manus Cue, Claude Cowork, and ChatGPT agent. MIT-lice | Apache-2.0 | ★ 7.3k |
+| [kwant](https://github.com/alexsergivan/kwant) | Self-hosted team of AI bots in one Rust binary. Bots hand work to each other, run routines and ask before risky actions. Uses your own AI accounts. | AGPL-3.0 |  |
 
 ### ElevenLabs
 

@@ -2613,6 +2613,12 @@
     "repo": "Anil-matcha/open-dots",
     "license": "See repo",
     "description": "Open-source, self-hosted AI agent workspace and alternative to OpenAI Dots, Meta Muse, Grok Bot, Instinct, Manus Cue, Claude Cowork, and ChatGPT agent. MIT-lice"
+   },
+   {
+    "name": "kwant",
+    "repo": "alexsergivan/kwant",
+    "license": "AGPL-3.0",
+    "description": "Self-hosted team of AI bots in one Rust binary. Bots hand work to each other, run routines and ask before risky actions. Uses your own AI accounts."
    }
   ]
  },
