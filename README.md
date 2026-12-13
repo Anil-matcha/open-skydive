@@ -1093,6 +1093,7 @@ Cluely: paid SaaS product.
 |---|---|---|---|
 | [natively-cluely-ai-assistant](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant) | Natively — Free open-source AI meeting assistant, interview copilot, and note taker. The best alternative to Cluely, Otter, Granola, Final Round AI, Fireflies,  | NOASSERTION | ★ 3.5k |
 | [pluely](https://github.com/iamsrikanthnani/pluely) | The Open Source Alternative to Cluely - A lightning-fast, privacy-first AI assistant that works seamlessly during meetings, interviews, and conversations withou | GPL-3.0 | ★ 2.8k |
+| [Cheating Daddy](https://github.com/sohzm/cheating-daddy) | Free desktop app that hears the call, sees your screen and suggests answers live, hidden from screen share. Use your own Gemini or Groq key. Mac and Windows. | GPL-3.0 |  |
 
 ### Vapi
 
