@@ -1889,6 +1889,12 @@
     "repo": "iamsrikanthnani/pluely",
     "license": "GPL-3.0",
     "description": "The Open Source Alternative to Cluely - A lightning-fast, privacy-first AI assistant that works seamlessly during meetings, interviews, and conversations withou"
+   },
+   {
+    "name": "Cheating Daddy",
+    "repo": "sohzm/cheating-daddy",
+    "license": "GPL-3.0",
+    "description": "Free desktop app that hears the call, sees your screen and suggests answers live, hidden from screen share. Use your own Gemini or Groq key. Mac and Windows."
    }
   ]
  },
