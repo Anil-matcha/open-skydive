@@ -3840,5 +3840,19 @@
     "description": "Typed TypeScript client for direct social-platform publishing and reading, with optional managed backends."
    }
   ]
+ },
+ {
+  "slug": "youtubemusic-spotify-deezer-itunes-ect",
+  "name": "YouTubeMusic, Spotify, Deezer, iTunes ect",
+  "category": "AI",
+  "description": "YouTubeMusic, Spotify, Deezer, iTunes ect: paid SaaS product.",
+  "alternatives": [
+   {
+    "name": "DJINN: Dynamic Jukebox with Intelligent ",
+    "repo": "jmarasch/DJINN",
+    "license": "See repo",
+    "description": "DJINN is a self-hosted jukebox that plays your music library for parties and whole-house audio. DJINN Go streams that same library to you personally, anywhere."
+   }
+  ]
  }
 ]
