@@ -3840,5 +3840,19 @@
     "description": "Typed TypeScript client for direct social-platform publishing and reading, with optional managed backends."
    }
   ]
+ },
+ {
+  "slug": "drata",
+  "name": "Drata",
+  "category": "Security",
+  "description": "Drata: paid SaaS product.",
+  "alternatives": [
+   {
+    "name": "GRCompliance Core",
+    "repo": "Sectutor/GRCompliance-Core",
+    "license": "AGPL-3.0",
+    "description": "Open-source alternative to Drata that you run yourself with Docker: control library, risk register, policies, evidence and audit preparation."
+   }
+  ]
  }
 ]
