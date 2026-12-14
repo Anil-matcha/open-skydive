@@ -3840,5 +3840,19 @@
     "description": "Typed TypeScript client for direct social-platform publishing and reading, with optional managed backends."
    }
   ]
+ },
+ {
+  "slug": "vanta",
+  "name": "Vanta",
+  "category": "Security",
+  "description": "Vanta: paid SaaS product.",
+  "alternatives": [
+   {
+    "name": "GRCompliance Core",
+    "repo": "Sectutor/GRCompliance-Core",
+    "license": "AGPL-3.0",
+    "description": "Self-hosted, open-source GRC platform for ISO 27001, NIS2 and SOC 2 (partial): controls, risks, policies, evidence and audits on your own server."
+   }
+  ]
  }
 ]
