@@ -210,6 +210,7 @@ Team chat and collaboration.
 | [Zulip](https://github.com/zulip/zulip) | Threaded team chat that keeps conversations organized. | Apache-2.0 | ★ 26k |
 | [Huly](https://github.com/hcengineering/platform) | Huly — All-in-One Project Management Platform (alternative to Linear, Jira, Slack, Notion, Motion) | EPL-2.0 | ★ 28k |
 | [Quiet](https://github.com/TryQuiet/quiet) | A private, p2p alternative to Slack and Discord built on Tor & IPFS | GPL-3.0 | ★ 2.7k |
+| [Alook](https://github.com/alookai/alook) | Open-source workspace where teams and local AI coding agents collaborate in shared channels, threads, and DMs. | Apache-2.0 |  |
 
 ### Zoom
 
