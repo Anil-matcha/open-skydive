@@ -1511,6 +1511,7 @@ ShipFast: paid SaaS product.
 | Alternative | Description | License | Stars |
 |---|---|---|---|
 | [ai-saas-starter](https://github.com/SamurAIGPT/ai-saas-starter) | Production-ready Next.js AI SaaS boilerplate | See repo | ★ 30 |
+| [a7S Builder](https://github.com/A7s-AI/a7s-builder) | Agent-native Cloudflare Workers SaaS starter with TanStack Start, D1/R2, Stripe/Dodo/Waffo billing, atomic credit ledger, 8 languages, and MCP. | MIT |  |
 
 ### AWS Cognito
 
