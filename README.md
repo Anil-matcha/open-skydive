@@ -97,6 +97,7 @@ E-signatures.
 | Alternative | Description | License | Stars |
 |---|---|---|---|
 | [Documenso](https://github.com/documenso/documenso) | Open source document signing. | AGPL-3.0 | ★ 16k |
+| [PitchSeal](https://github.com/Bibarud/pitchseal) | Open-source, self-hosted Rust alternative to PandaDoc, Qwilr, and DocuSign with interactive proposals, dynamic pricing, SHA-256 e-signatures, client onboarding, and native /mcp server. | MIT | ![Stars](https://img.shields.io/github/stars/Bibarud/pitchseal?style=flat) |
 
 ### Raycast
 
