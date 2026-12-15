@@ -3846,5 +3846,19 @@
     "description": "Typed TypeScript client for direct social-platform publishing and reading, with optional managed backends."
    }
   ]
+ },
+ {
+  "slug": "langsmith",
+  "name": "LangSmith",
+  "category": "AI",
+  "description": "Platform for debugging, testing, evaluating, and monitoring LLM applications and AI agents.",
+  "alternatives": [
+   {
+    "name": "Agentrail",
+    "repo": "agentrail-co/agentrail",
+    "license": "Apache-2.0",
+    "description": "Open-source agent-readiness CLI (139 checks), GitHub Action, journey linker, and self-hosted simulation core."
+   }
+  ]
  }
 ]
