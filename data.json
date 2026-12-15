@@ -3712,6 +3712,12 @@
     "repo": "zellerhaus/vidfiddle",
     "license": "MIT",
     "description": "Self-hosted app that turns your RSS feed's posts into short vertical videos for about $0.06 each, held for review, then scheduled via Postiz or Publer."
+   },
+   {
+    "name": "ZaoWu",
+    "repo": "wqe1212/zaowu",
+    "license": "Apache-2.0",
+    "description": "Local-first desktop AI content workflow studio with expert roles, review gates and reject edges in .sop.json; local FFmpeg renders 1080p storyboard previews."
    }
   ]
  },

@@ -1809,6 +1809,7 @@ Lumen5: paid SaaS product.
 | Alternative | Description | License | Stars |
 |---|---|---|---|
 | [Vidfiddle](https://github.com/zellerhaus/vidfiddle) | Self-hosted app that turns your RSS feed's posts into short vertical videos for about $0.06 each, held for review, then scheduled via Postiz or Publer. | MIT | ★ 4 |
+| [ZaoWu](https://github.com/wqe1212/zaowu) | Local-first desktop AI content workflow studio with expert roles, review gates and reject edges in .sop.json; local FFmpeg renders 1080p storyboard previews. | Apache-2.0 |  |
 
 ### Pictory
 
