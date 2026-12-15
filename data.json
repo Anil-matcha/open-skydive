@@ -3303,6 +3303,12 @@
     "repo": "SamurAIGPT/ai-saas-starter",
     "license": "See repo",
     "description": "Production-ready Next.js AI SaaS boilerplate"
+   },
+   {
+    "name": "a7S Builder",
+    "repo": "A7s-AI/a7s-builder",
+    "license": "MIT",
+    "description": "Agent-native Cloudflare Workers SaaS starter with TanStack Start, D1/R2, Stripe/Dodo/Waffo billing, atomic credit ledger, 8 languages, and MCP."
    }
   ]
  },
