@@ -72,6 +72,7 @@ Scheduling and booking.
 |---|---|---|---|
 | [Cal.com](https://github.com/calcom/cal.com) | Scheduling infrastructure for everyone. | MIT | ★ 51k |
 | [laravel-booking](https://github.com/PiotrZapolski/laravel-booking) | Self-hosted Calendly alternative for Laravel: a booking widget you embed with one script tag, synced with Google Calendar, Microsoft 365 or CalDAV. | MIT |  |
+| [laravel-appointment-reminders](https://github.com/jy7lsna/laravel-appointment-reminders) | Laravel appointment booking with confirmation emails, calendar invites and automatic reminder emails. | MIT |  |
 
 ### Microsoft Office
 
@@ -1038,6 +1039,14 @@ Uniqode: paid SaaS product.
 |---|---|---|---|
 | [QRdx](https://github.com/qrdxinc/qrdx) | Open-source QR code generator with dynamic codes, scan analytics and developer APIs. The web app can be self-hosted. | AGPL-3.0 | ★ 48 |
 
+### Viral Loops
+
+Viral Loops: paid waitlist and referral marketing platform.
+
+| Alternative | Description | License | Stars |
+|---|---|---|---|
+| [nextjs-waitlist-double-opt-in](https://github.com/Sid-Lais/nextjs-waitlist-double-opt-in) | Next.js waitlist with double opt-in confirmation, a referral queue and a bulk launch email, sent via the Mailtrap Email API. | MIT |  |
+
 ## AI
 
 ### ChatGPT
@@ -1682,6 +1691,7 @@ Stytch: paid SaaS product.
 | Alternative | Description | License | Stars |
 |---|---|---|---|
 | [hanko](https://github.com/teamhanko/hanko) | Modern authentication, on your terms. Open source alternative to Auth0, Clerk, WorkOS, Stytch. | AGPL-3.0 | ★ 9.1k |
+| [express-email-otp-login](https://github.com/manishgupta412/express-email-otp-login) | Passwordless login for Express with email one-time codes and magic links, sent via the Mailtrap Email API. | MIT |  |
 
 ### WorkOS
 
@@ -2001,6 +2011,14 @@ Splitwise: paid SaaS product.
 | [spliit](https://github.com/spliit-app/spliit) | Free and Open Source Alternative to Splitwise. Share expenses with your friends and family. | MIT | ★ 3.1k |
 | [split-pro](https://github.com/oss-apps/split-pro) | Open source alternative to Splitwise | MIT | ★ 1.5k |
 | [ManaWG](https://github.com/Abuarchiv/manawg) | Split shared-flat expenses and import Splitwise CSVs, with a cleaning rota and shared shopping list. Self-host with Docker or use the free hosted app. | Apache-2.0 | ★ 3 |
+
+### Chaser
+
+Chaser: paid invoice reminder and payment chasing software.
+
+| Alternative | Description | License | Stars |
+|---|---|---|---|
+| [django-invoice-reminders](https://github.com/Sid-Lais/django-invoice-reminders) | Automated invoice payment reminder emails for Django, sent on a schedule via the Mailtrap Email API. | MIT |  |
 
 ### FreshBooks
 

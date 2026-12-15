@@ -735,6 +735,12 @@
     "repo": "PiotrZapolski/laravel-booking",
     "license": "MIT",
     "description": "Self-hosted Calendly alternative for Laravel: a booking widget you embed with one script tag, synced with Google Calendar, Microsoft 365 or CalDAV."
+   },
+   {
+    "name": "laravel-appointment-reminders",
+    "repo": "jy7lsna/laravel-appointment-reminders",
+    "license": "MIT",
+    "description": "Laravel appointment booking with confirmation emails, calendar invites and automatic reminder emails."
    }
   ]
  },
@@ -1587,6 +1593,12 @@
     "repo": "teamhanko/hanko",
     "license": "NOASSERTION",
     "description": "Modern authentication, on your terms. Open source alternative to Auth0, Clerk, WorkOS, Stytch."
+   },
+   {
+    "name": "express-email-otp-login",
+    "repo": "manishgupta412/express-email-otp-login",
+    "license": "MIT",
+    "description": "Passwordless login for Express with email one-time codes and magic links, sent via the Mailtrap Email API."
    }
   ]
  },
@@ -4778,6 +4790,34 @@
     "repo": "anondotli/anon.li",
     "license": "AGPL-3.0",
     "description": "End-to-end encrypted forms: answers and file uploads are encrypted in the respondent's browser, so only the form owner can read them."
+   }
+  ]
+ },
+ {
+  "slug": "viral-loops",
+  "name": "Viral Loops",
+  "category": "Marketing",
+  "description": "Viral Loops: paid waitlist and referral marketing platform.",
+  "alternatives": [
+   {
+    "name": "nextjs-waitlist-double-opt-in",
+    "repo": "Sid-Lais/nextjs-waitlist-double-opt-in",
+    "license": "MIT",
+    "description": "Next.js waitlist with double opt-in confirmation, a referral queue and a bulk launch email, sent via the Mailtrap Email API."
+   }
+  ]
+ },
+ {
+  "slug": "chaser",
+  "name": "Chaser",
+  "category": "Finance",
+  "description": "Chaser: paid invoice reminder and payment chasing software.",
+  "alternatives": [
+   {
+    "name": "django-invoice-reminders",
+    "repo": "Sid-Lais/django-invoice-reminders",
+    "license": "MIT",
+    "description": "Automated invoice payment reminder emails for Django, sent on a schedule via the Mailtrap Email API."
    }
   ]
  }
