@@ -2367,6 +2367,12 @@
     "repo": "PhialsBasement/LibreCrawl",
     "license": "MIT",
     "description": "Free desktop SEO crawler - open source alternative to Screaming Frog and similar tools. Crawl websites, analyze links, extract SEO data, and export results with"
+   },
+   {
+    "name": "open-backlink-kit",
+    "repo": "Alexanderhe1212/open-backlink-kit",
+    "license": "MIT",
+    "description": "Zero-dependency 12-point technical SEO & GEO (AI Search) site auditor, code fixer, MCP server, and Chrome Extension."
    }
   ]
  },

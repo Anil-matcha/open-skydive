@@ -785,6 +785,7 @@ Screaming Frog: paid SaaS product.
 | Alternative | Description | License | Stars |
 |---|---|---|---|
 | [LibreCrawl](https://github.com/PhialsBasement/LibreCrawl) | Free desktop SEO crawler - open source alternative to Screaming Frog and similar tools. Crawl websites, analyze links, extract SEO data, and export results with | MIT | ★ 1.2k |
+| [open-backlink-kit](https://github.com/Alexanderhe1212/open-backlink-kit) | Zero-dependency 12-point technical SEO & GEO (AI Search) site auditor, code fixer, MCP server, and Chrome Extension. | MIT |  |
 
 ### Mailgun
 
