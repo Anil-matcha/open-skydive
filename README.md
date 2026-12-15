@@ -1224,6 +1224,14 @@ E2B: paid SaaS product.
 |---|---|---|---|
 | [virtx](https://github.com/brekkylab/virtx) | Disposable Linux microVM sandboxes for AI agents and untrusted code, self-hosted on your machine or server and driven from Python, Node or Rust. | Apache-2.0 | ★ 150 |
 
+### LangSmith
+
+Platform for debugging, testing, evaluating, and monitoring LLM applications and AI agents.
+
+| Alternative | Description | License | Stars |
+|---|---|---|---|
+| [Agentrail](https://github.com/agentrail-co/agentrail) | Open-source agent-readiness CLI (139 checks), GitHub Action, journey linker, and self-hosted simulation core. | Apache-2.0 |  |
+
 ### PromptPerfect
 
 PromptPerfect: paid SaaS product.
