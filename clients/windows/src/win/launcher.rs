@@ -12,7 +12,9 @@ impl AppLauncher for WinAppLauncher {
         let name = name.trim();
         if name.is_empty()
             || name.len() > 128
-            || name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '"' | '\''))
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '"' | '\''))
         {
             return Err("bad_command: open expects an application name, without a path or arguments".into());
         }
@@ -48,7 +50,11 @@ fn find_executable(name: &str) -> Option<PathBuf> {
     }
 
     for dir in dirs {
-        if !dir.is_absolute() || current.as_ref().is_some_and(|cwd| dir.canonicalize().ok().as_ref() == Some(cwd)) {
+        if !dir.is_absolute()
+            || current
+                .as_ref()
+                .is_some_and(|cwd| dir.canonicalize().ok().as_ref() == Some(cwd))
+        {
             continue;
         }
         let candidate = dir.join(name);

@@ -197,7 +197,10 @@ def packaged_apps() -> dict[str, str]:
     )
     result = subprocess.run(
         [str(powershell), "-NoProfile", "-NonInteractive", "-Command", query],
-        capture_output=True, timeout=10, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
+        capture_output=True,
+        timeout=10,
+        check=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
     )
     ids: dict[str, set[str]] = {}
     for item in json.loads(result.stdout):
@@ -280,7 +283,7 @@ def open_windows_app(name: str) -> None:
 def close_windows_app(name: str) -> None:
     """Ask one visible matching app window to close, preserving normal save prompts."""
     app_name = name.strip()
-    if not app_name or len(app_name) > 100 or any(ch in app_name for ch in '\\/:'):
+    if not app_name or len(app_name) > 100 or any(ch in app_name for ch in "\\/:"):
         raise ValueError("close expects an app name, not a path or command")
     aliases = {
         "notepad": {"notepad.exe"},
@@ -372,9 +375,11 @@ def close_windows_app(name: str) -> None:
 
 
 class _GUIThreadInfo(ctypes.Structure):
-    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD)] + [
-        (field, wintypes.HWND) for field in ("active", "focus", "capture", "menu", "move", "caret")
-    ] + [("rect", wintypes.RECT)]
+    _fields_ = (
+        [("size", wintypes.DWORD), ("flags", wintypes.DWORD)]
+        + [(field, wintypes.HWND) for field in ("active", "focus", "capture", "menu", "move", "caret")]
+        + [("rect", wintypes.RECT)]
+    )
 
 
 def _editor_message(hwnd: int, message: int, param=0, data=None) -> int:

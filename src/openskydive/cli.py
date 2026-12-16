@@ -342,7 +342,11 @@ PERM_PANES = {
         "Screen & System Audio Recording",
         "OpenSkydive cannot see the screen, so the model gets no frames.",
     ),
-    "Accessibility": ("Privacy_Accessibility", "Accessibility", "OpenSkydive cannot press buttons or type in live mode."),
+    "Accessibility": (
+        "Privacy_Accessibility",
+        "Accessibility",
+        "OpenSkydive cannot press buttons or type in live mode.",
+    ),
     "Input Monitoring": (
         "Privacy_ListenEvent",
         "Input Monitoring",
@@ -531,7 +535,7 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
         "signed-out": "not signed in",
         "unknown": "sign-in state unknown",
     }[state]
-    line = f"Codex CLI at {codex}, {words}" + ("; selected" if selected else "; use it with --provider chatgpt:")
+    line = f"Codex CLI detected, {words}" + ("; selected" if selected else "; use it with --provider chatgpt:")
     fix = None
     if selected and state in ("signed-out", "unknown"):
         fix = f"The ChatGPT plan is selected but the Codex CLI is {words}. {chatgpt.SIGN_IN_HINT}"
@@ -757,8 +761,13 @@ async def _run_async(args, cfg: Config) -> int:
         # Each task gets a fresh first frame. No continuous screen capture
         # during local transcription, app launches or idle microphone time.
         capture = Capturer(
-            make_backend(args.capture_backend, cfg.exclude_bundle_ids), display, clock, ring,
-            fps=cfg.fps, max_edge=cfg.max_edge, jpeg_quality=cfg.jpeg_quality,
+            make_backend(args.capture_backend, cfg.exclude_bundle_ids),
+            display,
+            clock,
+            ring,
+            fps=cfg.fps,
+            max_edge=cfg.max_edge,
+            jpeg_quality=cfg.jpeg_quality,
             gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
         ).start()
         try:

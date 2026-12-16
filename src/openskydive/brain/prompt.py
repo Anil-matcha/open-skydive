@@ -245,8 +245,8 @@ def system_prompt(
         )
         prompt += (
             '\nUse open "Name" to launch apps. Do not type app names into Start or web search. '
-            'Check the new screen and input focus before typing. Continue through every requested step. '
-            'If the app name is unclear, ask with say instead of guessing.\n'
+            "Check the new screen and input focus before typing. Continue through every requested step. "
+            "If the app name is unclear, ask with say instead of guessing.\n"
         )
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(

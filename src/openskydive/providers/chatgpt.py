@@ -179,12 +179,10 @@ def ownership_issue() -> str | None:
             if windows_trust.checks_available():
                 return None
         except (ImportError, OSError, AttributeError):
-            pass
+            pass  # Fall through to the same fail-closed diagnostic as unavailable ACL checks.
         return "OpenSkydive could not verify Windows ACL ownership needed to trust the Codex CLI."
     if not hasattr(os, "getuid"):
-        return (
-            "OpenSkydive could not verify file ownership needed to trust the Codex CLI. Choose another provider."
-        )
+        return "OpenSkydive could not verify file ownership needed to trust the Codex CLI. Choose another provider."
     return None
 
 

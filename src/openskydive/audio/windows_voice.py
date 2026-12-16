@@ -21,11 +21,13 @@ _LAUNCH_FIRST = re.compile(
     _PREFIX + r"(?:open|launch|start)[, ]+(?:the )?"
     r"(what['’]?s ?app(?: desktop)?|(?:google )?chrome|browser|(?:microsoft )?edge|"
     r"firefox|notepad|calculator|paint|file explorer|visual studio code|spotify)"
-    r"(?:[, ]+(?:and(?: then)?|then)\s+|,\s*)(.+)", re.I,
+    r"(?:[, ]+(?:and(?: then)?|then)\s+|,\s*)(.+)",
+    re.I,
 )
 _EDITOR = re.compile(
     _PREFIX + r"(?:(?:open|launch|start)[, ]+(?:the )?notepad[, .]+(?:(?:and|then|and then) )?)?"
-    r"(type|write)[: ,]+(.+)", re.I,
+    r"(type|write)[: ,]+(.+)",
+    re.I,
 )
 _INCOMPLETE = re.compile(
     _PREFIX + r"(?:(?:open|launch|start|close|type|write|search|click|press)(?: the)?|(?:let['’]s )?go to)",
@@ -76,7 +78,8 @@ def local_plan(text: str) -> list[str] | None:
         content = editor[2].strip()
         quoted = len(content) > 1 and content[0] == content[-1] and content[0] in "\"'"
         if not quoted and (
-            _MORE.search(content) or len(content.split()) > 12
+            _MORE.search(content)
+            or len(content.split()) > 12
             or re.match(r"(?:a|an|the|me|some|about|my|your|this|that)\b", content, re.I)
         ):
             return None
@@ -197,7 +200,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
                         break
                 await asyncio.sleep(0.05)
         except OSError:
-            pass
+            pass  # A detached console cannot provide approval. Cancel below.
         out("No approval. Cancelling this task.")
         if current:
             current.cancel()
@@ -284,10 +287,15 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
             complete.set()
 
     pipe = VoicePipeline(
-        stt, brain.decider, partial_every_s=None, hangover_ms=810, keep_history=False,
+        stt,
+        brain.decider,
+        partial_every_s=None,
+        hangover_ms=810,
+        keep_history=False,
         decode_after_ms=210 if args.voice_model else None,
         prepare_final=SpeechFragments(out),
-        on_final=on_final, on_error=on_error,
+        on_final=on_final,
+        on_error=on_error,
     )
     source = wav_chunks(args.voice_file) if args.voice_file else mic_chunks()
 

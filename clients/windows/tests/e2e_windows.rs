@@ -309,10 +309,13 @@ fn full_screen_capture_sends_the_primary_display() {
         return;
     }
     win::init().unwrap();
-    let mut b = win::backends(None).unwrap();
-    let bounds = b.capture.display_bounds(1).unwrap();
+    // Exercise only capture here. UI Automation runs in the private-session test.
+    let mut capture = win::capture::WinCapture::new(None).unwrap();
+    let bounds = capture.display_bounds(1).unwrap();
     let plan = privacy::plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &[]).unwrap();
-    let f = b.capture.grab(1, &plan).unwrap();
+    eprintln!("capturing primary monitor {bounds:?}");
+    let f = capture.grab(1, &plan).unwrap();
+    eprintln!("captured {}x{} frame", f.width, f.height);
     assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
     assert_eq!(f.owner, None);
     assert!(f.width as f64 <= bounds[2] && f.width <= 1920 && f.height > 0);
