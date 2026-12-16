@@ -401,6 +401,23 @@ def test_act_rejects_raw_coordinates_and_unknown_refs():
     assert by_ref["ok"] and near["ok"]
 
 
+def test_act_and_draw_resolve_multiple_refs_and_ignore_quoted_at_signs():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        drag = await a.tool_act(['drag @"search field" @"Search button"'])
+        typed = await a.tool_act(['type "contact @t1 or @\\"Search button\\""'])
+        drawn = await a.tool_draw(['label @"Search button" "ping @t1"'])
+        await s.live_stop()
+        return drag, typed, drawn
+
+    drag, typed, drawn = asyncio.run(run())
+    assert drag["ok"] and drag["done"][0].startswith("drag 1036 568 1200 568"), drag
+    assert typed["ok"] and '@t1 or @\\"Search button\\"' in typed["done"][0], typed
+    assert drawn["done"][0].startswith('label 1200 568 "ping @t1"'), drawn
+
+
 def test_draw_tool_draws_at_found_targets_and_never_acts():
     async def run():
         s, _ = local_session()
