@@ -90,12 +90,15 @@ class LiveBackend(Protocol):
 
 def resample_pcm16(pcm: bytes, src: int, dst: int) -> bytes:
     """Linear resample of mono PCM16LE. Cheap and good enough for speech."""
+    if src <= 0 or dst <= 0:
+        raise ValueError("sample rates must be positive")
+    pcm = pcm[: len(pcm) // 2 * 2]
     if src == dst or not pcm:
         return pcm
     import array
 
     a = array.array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
+    a.frombytes(pcm)
     n = len(a)
     m = max(1, int(n * dst / src))
     out = array.array("h", bytes(2 * m))
