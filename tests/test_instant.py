@@ -134,16 +134,20 @@ def test_a_page_is_most_of_the_frame_height_and_another_page_repeats_it():
 
 def test_plan_lines_parse_and_pass_through_the_gate():
     lines = []
-    for text in ["scroll down", "next tab", "zoom in", "press cmd+t", "type hi", "open Safari"]:
+    for text in ["scroll down", "next tab", "zoom in", "press cmd+t", "press cmd++", "type hi", "open Safari"]:
         lines += instant.plan(instant.match(text), 640, 400)
     assert lines == [
         "scroll 320 200 0 360",
         "press control+tab",
         "press cmd+=",
         "press cmd+t",
+        "press cmd++",
         'type "hi"',
         'open "Safari"',
     ]
+    assert instant.match("press cmd + +").keys == ("cmd", "+")
+    assert instant.match("press cmd+") is None
+    assert instant.match("press +") is None
     for line in lines:
         assert isinstance(parse_line(line, width=640, height=400), Command)
     # The click needs the pointer; outside the frame it is refused.
