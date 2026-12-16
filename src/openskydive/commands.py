@@ -442,6 +442,8 @@ def parse_line(
             return bad("inspect needs X Y W H")
         if v[2] <= 0 or v[3] <= 0:
             return bad("inspect needs positive W H")
+        if not in_bounds(v[0], v[1]):
+            return bad("inspect region starts outside screenshot")
         return Command("inspect", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
 
     if verb == "copy":
