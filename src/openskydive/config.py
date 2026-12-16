@@ -88,6 +88,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # another company than the one the user chose.
         "provider",
         "stt",
+        "live_provider",
+        "grounder",
     }
 )
 

@@ -217,19 +217,27 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
 
     monkeypatch.setattr(config, "CONFIG_PATHS", [config.CWD_CONFIG])
     monkeypatch.chdir(tmp_path)
-    for var in ("OPENSKYDIVE_PROVIDER", "OPENSKYDIVE_STT"):
+    for var in ("OPENSKYDIVE_PROVIDER", "OPENSKYDIVE_STT", "OPENSKYDIVE_LIVE_PROVIDER", "OPENSKYDIVE_GROUNDER"):
         monkeypatch.delenv(var, raising=False)
     (tmp_path / "openskydive.toml").write_text(
-        'max_turns = 3\nstt = "deepseek:asr"\nprovider = "deepseek:deepseek-flash"\n', encoding="utf-8"
+        'max_turns = 3\nstt = "deepseek:asr"\nprovider = "deepseek:deepseek-flash"\n'
+        'live_provider = "qwen:qwen3.8-omni-flash-realtime"\ngrounder = "openrouter:qwen/qwen3-vl"\n',
+        encoding="utf-8",
     )
     cfg = load_config()
     defaults = Config()
     assert cfg.max_turns == 3  # harmless settings still apply
     assert cfg.stt == defaults.stt and cfg.provider == defaults.provider
-    assert "ignoring stt, provider" in capsys.readouterr().err
+    assert cfg.live_provider == defaults.live_provider and cfg.grounder == defaults.grounder
+    assert "ignoring stt, provider, live_provider, grounder" in capsys.readouterr().err
     # An explicit --config path keeps full trust.
     explicit = load_config(tmp_path / "openskydive.toml")
-    assert explicit.stt == "deepseek:asr" and explicit.provider == "deepseek:deepseek-flash"
+    assert (
+        explicit.stt == "deepseek:asr"
+        and explicit.provider == "deepseek:deepseek-flash"
+        and explicit.live_provider == "qwen:qwen3.8-omni-flash-realtime"
+        and explicit.grounder == "openrouter:qwen/qwen3-vl"
+    )
 
 
 def test_base_urls_refuse_credentials_and_remote_cleartext(monkeypatch):
