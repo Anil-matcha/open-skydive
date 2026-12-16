@@ -7,6 +7,8 @@ from dataclasses import asdict
 
 import httpx
 
+from ..redact import redact
+from ._http import _safe_error_text, client
 from .base import Frame, Message, ProviderError, StreamTiming
 
 
@@ -50,42 +52,56 @@ class OpenAIResponses:
         key = self.api_key or os.environ.get("OPENAI_API_KEY")
         if not key:
             raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream(
-                "POST",
-                f"{self.base_url}/responses",
-                headers={"Authorization": f"Bearer {key}"},
-                json=body,
-            ) as response:
-                self.timing.mark_headers()
-                if not response.is_success:
-                    raise ProviderError(f"OpenAI Responses: HTTP {response.status_code}")
-                async for line in response.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        self.timing.mark_done()
-                        return
+        c = client(self.base_url)
+        async with c.stream(
+            "POST",
+            f"{self.base_url}/responses",
+            headers={"Authorization": f"Bearer {key}"},
+            json=body,
+        ) as response:
+            self.timing.mark_headers()
+            if not response.is_success:
+                raw = await response.aread()
+                detail = _safe_error_text(raw)
+                suffix = f": {detail}" if detail else ""
+                raise ProviderError(
+                    f"OpenAI Responses: HTTP {response.status_code} from {httpx.URL(self.base_url).host}{suffix}"
+                )
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data:
+                    continue
+                if data == "[DONE]":
+                    self.timing.mark_done()
+                    return
+                try:
                     event = json.loads(data)
-                    kind = event["type"]
-                    if kind == "response.output_text.delta":
-                        self.timing.mark_token()
-                        yield event["delta"]
-                    elif kind == "response.completed":
-                        self.timing.mark_done()
-                        usage = event["response"].get("usage") or {}
-                        self.timing.input_tokens = usage.get("input_tokens")
-                        self.timing.output_tokens = usage.get("output_tokens")
-                        return
-                    elif kind in (
-                        "error",
-                        "response.failed",
-                        "response.incomplete",
-                        "response.refusal.done",
-                    ):
-                        raise ProviderError(f"OpenAI Responses: {kind}")
-                raise ProviderError("Responses stream ended prematurely")
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("type")
+                if kind == "response.output_text.delta":
+                    self.timing.mark_token()
+                    yield event["delta"]
+                elif kind == "response.completed":
+                    self.timing.mark_done()
+                    usage = (event.get("response") or {}).get("usage") or {}
+                    self.timing.input_tokens = usage.get("input_tokens")
+                    self.timing.output_tokens = usage.get("output_tokens")
+                    return
+                elif kind in (
+                    "error",
+                    "response.failed",
+                    "response.incomplete",
+                    "response.refusal.done",
+                ):
+                    err = event.get("error") or (event.get("response") or {}).get("error")
+                    detail = redact(str(err.get("message", err) if isinstance(err, dict) else err))[:200] if err else ""
+                    raise ProviderError(f"OpenAI Responses: {kind}" + (f": {detail}" if detail else ""))
+            raise ProviderError("Responses stream ended prematurely")
 
 
 def create(model, config):
