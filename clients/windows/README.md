@@ -34,6 +34,36 @@ running instance of that app (pid plus process creation time). The client
 prints what it shares before the first frame, and Windows draws its yellow
 capture border around it while the run lasts. Esc twice stops everything.
 
+To start an app, use full-screen scope with `--mode background` and ask to
+`open` its executable name (for example, `open Notepad`). The Windows client
+starts `.exe` apps from the Windows system folders or `PATH` without invoking
+a shell. Then start another run with `--private notepad` to work only in that
+app; Private mode requires the app to already have a visible window.
+
+## Continuous voice control in Windows PowerShell
+
+The optional Python launcher uses your signed-in Codex CLI and a local
+English speech model. From the repository root, with the project installed
+in `.venv`, run these commands. The first installs the optional dependencies.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[voice-windows]"
+.\scripts\voice-control.ps1
+```
+
+The launcher downloads Whisper tiny.en into `.scratch\voice-tiny-en` once.
+Wait for **Listening**, then speak one request at a time. Say **stop** or
+press **Esc twice** to exit. Pressing keys or moving the mouse during a
+task interrupts the agent.
+
+* “Open Calculator” and “Close Notepad” request an app launch or normal
+  window close. Use the installed app name.
+* “Open Notepad and type hello there” writes to a new blank Notepad editor
+  and checks the result. For literal dictation, use “type” and a short phrase.
+* More involved requests use Codex. The task and screen images are shared
+  with the planner for those requests. Microphone audio stays on the PC.
+  Leave the mouse and keyboard idle while the planner works.
+
 ## What each part does
 
 | Part | Windows API | Decisions (tested on any OS) |

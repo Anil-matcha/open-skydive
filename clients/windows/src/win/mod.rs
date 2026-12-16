@@ -4,6 +4,7 @@
 pub mod ax;
 pub mod capture;
 pub mod input;
+pub mod launcher;
 pub mod jpeg;
 pub mod monitor;
 pub mod probe;
@@ -44,5 +45,6 @@ pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
         ax: Box::new(ax::WinAx::new()?),
         input: Box::new(input::WinInput::default()),
         probe: Box::new(probe::WinProbe),
+        launcher: Box::new(launcher::WinAppLauncher),
     })
 }

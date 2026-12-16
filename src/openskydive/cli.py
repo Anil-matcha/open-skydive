@@ -709,7 +709,9 @@ async def _run_async(args, cfg: Config) -> int:
         f"capture: {backend.name} display {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} {unit} "
         f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated"
     )
-    capturer.start()
+    windows_voice = live and sys.platform == "win32" and (args.voice or args.voice_file)
+    if not windows_voice:
+        capturer.start()
 
     killswitch = KillSwitch()
     exec_backend = make_input_backend(live)
@@ -723,34 +725,62 @@ async def _run_async(args, cfg: Config) -> int:
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
     )
-    tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
+    store_path = ":memory:" if windows_voice else Path(cfg.data_dir) / "tasks.sqlite"
+    tasks = TaskStore(store_path, session=tele.session_id)
     from .act.ax import element_chain
 
-    brain = Brain(
-        provider=provider,
-        decider=decider,
-        ring=ring,
-        executor=executor,
-        gate=gate,
-        clock=clock,
-        telemetry=tele,
-        tasks=tasks,
-        killswitch=killswitch,
-        printer=out,
-        cursor=cursor_position,
-        ax_chain=None if sys.platform == "win32" else element_chain,
-        config=BrainConfig(
-            max_turns=cfg.max_turns,
-            max_seconds=cfg.max_seconds,
-            max_tokens=cfg.max_tokens,
-            frames_per_turn=cfg.frames_per_turn,
-            app_response_timeout_s=cfg.app_response_timeout_s,
-            coordinate_space=cfg.coordinate_space,
-            language=cfg.stt_language,
-            dry_run=not live,
-            show_events=not args.quiet,
-        ),
-    )
+    def make_brain():
+        return Brain(
+            provider=provider,
+            decider=decider,
+            ring=ring,
+            executor=executor,
+            gate=gate,
+            clock=clock,
+            telemetry=tele,
+            tasks=tasks,
+            killswitch=killswitch,
+            printer=out,
+            cursor=cursor_position,
+            ax_chain=None if sys.platform == "win32" else element_chain,
+            config=BrainConfig(
+                max_turns=cfg.max_turns,
+                max_seconds=cfg.max_seconds,
+                max_tokens=cfg.max_tokens,
+                frames_per_turn=cfg.frames_per_turn,
+                app_response_timeout_s=cfg.app_response_timeout_s,
+                coordinate_space=cfg.coordinate_space,
+                language=cfg.stt_language,
+                app_client=sys.platform == "win32",
+                draw=not windows_voice,
+                dry_run=not live,
+                show_events=not args.quiet,
+            ),
+        )
+
+    brain = make_brain()
+
+    def new_voice_brain():
+        nonlocal brain, tasks, ring
+        tasks.close()
+        tasks = TaskStore(":memory:", session=tele.session_id)
+        ring = FrameRing(cfg.ring_size)
+        brain = make_brain()
+        brain.user_idle = monitor.idle_for
+        return brain
+
+    async def voice_plan(text):
+        # Each task gets a fresh first frame. No continuous screen capture
+        # during local transcription, app launches or idle microphone time.
+        capture = Capturer(
+            make_backend(args.capture_backend, cfg.exclude_bundle_ids), display, clock, ring,
+            fps=cfg.fps, max_edge=cfg.max_edge, jpeg_quality=cfg.jpeg_quality,
+            gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+        ).start()
+        try:
+            return await brain.run(text)
+        finally:
+            capture.stop()
 
     monitor = None
     if not args.no_tap:
@@ -759,6 +789,7 @@ async def _run_async(args, cfg: Config) -> int:
         loop = asyncio.get_running_loop()
         monitor = UserInputMonitor(
             killswitch,
+            move_threshold_px=6 if windows_voice else 0,
             on_user_input=(lambda kind: loop.call_soon_threadsafe(brain.interrupt, f"user {kind}")) if live else None,
             on_kill=lambda: loop.call_soon_threadsafe(out, "KILL SWITCH: Esc x2, stopping"),
         ).start()
@@ -782,6 +813,14 @@ async def _run_async(args, cfg: Config) -> int:
     task_text = args.text
     voice_task = None
     try:
+        if windows_voice:
+            from .audio.windows_voice import listen
+
+            try:
+                return await listen(args, cfg, brain, new_voice_brain, voice_plan, out)
+            except (ValueError, OSError, RuntimeError, ImportError) as exc:
+                out(f"Voice input unavailable: {exc}")
+                return 2
         if args.voice or args.voice_file:
             from .audio.voice import TranscriptionFailed
 
@@ -814,6 +853,14 @@ async def _run_async(args, cfg: Config) -> int:
             monitor.stop()
         if voice_task:
             voice_task.cancel()
+            await asyncio.gather(voice_task, return_exceptions=True)
+        if windows_voice:
+            tele.close()
+            tasks.close()
+        if split_spec(cfg.provider)[0] in {"chatgpt", "codex"}:
+            from .providers.chatgpt import close_all
+
+            await close_all()
         await aclose_all()
 
     if result.status == "unverified":
@@ -846,8 +893,7 @@ async def _run_async(args, cfg: Config) -> int:
 
 
 async def _voice_start(args, cfg: Config, decider, brain, out):
-    """Start the voice pipeline; return the first utterance addressed to us
-    (possibly a partial, before the user finished speaking)."""
+    """Start the voice pipeline and wait for one complete addressed utterance."""
     from .audio import VoicePipeline, make_stt, mic_chunks, wav_chunks
     from .audio.voice import TranscriptionFailed
 
@@ -858,14 +904,16 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
     first: asyncio.Future = asyncio.get_running_loop().create_future()
 
     def on_intent(text: str) -> None:
-        out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
-        if not first.done():
-            first.set_result(text)
+        # Partials are useful for UI feedback but can omit the second half of a
+        # multi-step request; execution waits for on_final below.
+        out(f"voice partial: {text!r}")
 
     def on_final(text: str) -> None:
         out(f"voice final: {text!r}")
-        brain.add_utterance(text)
+        if not first.done():
+            first.set_result(text)
+        else:
+            brain.add_utterance(text)
 
     pipe = VoicePipeline(stt, decider, partial_every_s=cfg.partial_every_s, on_intent=on_intent, on_final=on_final)
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
@@ -909,6 +957,9 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 def cmd_run(args) -> int:
     cfg = _config_from_args(args)
+    if getattr(args, "voice_loop", False) or getattr(args, "voice_model", None):
+        if sys.platform != "win32" or not args.live or not (args.voice or args.voice_file):
+            raise SystemExit("--voice-loop and --voice-model require Windows live voice mode")
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
             print(
@@ -1161,6 +1212,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
+    r.add_argument("--voice-loop", action="store_true", help="keep listening between Windows voice commands")
+    r.add_argument("--voice-model", type=Path, help="local faster-whisper tiny.en directory for Windows voice")
+    r.add_argument("--voice-review-model", type=Path, help="optional local model for uncertain English speech")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
     r.add_argument(
         "--stt",

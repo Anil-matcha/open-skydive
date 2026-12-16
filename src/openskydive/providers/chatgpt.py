@@ -8,10 +8,12 @@ What OpenSkydive does and does not do here:
 
 - It finds `codex` in the usual install folders, then absolute PATH folders
   (never empty, relative or current-folder entries), or takes an absolute
-  `codex_bin` / OPENSKYDIVE_CODEX_BIN. The file and its folder must be owned by
-  root or the user and not writable by others. It never installs or downloads
-  it, and every Codex command runs with that one path, a trimmed environment
-  (no API keys) and the home or an empty folder as working folder.
+  `codex_bin` / OPENSKYDIVE_CODEX_BIN. On POSIX, the executable and its folder
+  must be owned by root or the user and not writable by others. On Windows,
+  native ACLs must show the user, SYSTEM or Administrators as owner, with no
+  untrusted principal able to write or replace the executable. It never installs
+  or downloads Codex, and every command runs with that one path, a trimmed
+  environment (no API keys) and the home or an empty folder as working folder.
 - It never reads, copies or forwards the user's Codex credentials. It only
   runs the CLI, which signs in by itself; sign-in state comes from the
   protocol's `account/read` (account type and plan, no token) or from
@@ -133,7 +135,7 @@ _TRUSTED_GIDS = {0, 80}  # wheel, admin
 _SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 
 
-def _candidate_dirs(home: Path) -> list[str]:
+def _candidate_dirs(home: Path, env: dict[str, str] | None = None) -> list[str]:
     """Where `codex` usually lives. Searched before PATH, so an earlier PATH
     folder cannot shadow a normal install."""
     dirs = [
@@ -146,15 +148,42 @@ def _candidate_dirs(home: Path) -> list[str]:
         str(home / ".cargo/bin"),
     ]
     dirs += sorted(glob(str(home / ".nvm/versions/node/*/bin")), reverse=True)
+    if os.name == "nt":
+        env = os.environ if env is None else env
+        appdata = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
+        dirs.insert(
+            0,
+            str(
+                appdata
+                / "npm"
+                / "node_modules"
+                / "@openai"
+                / "codex"
+                / "node_modules"
+                / "@openai"
+                / "codex-win32-x64"
+                / "vendor"
+                / "x86_64-pc-windows-msvc"
+                / "bin"
+            ),
+        )
     return dirs
 
 
 def ownership_issue() -> str | None:
-    """Windows needs a native ownership check before we can trust a CLI."""
+    """Explain when this platform cannot establish executable ownership."""
+    if os.name == "nt":
+        try:
+            from . import windows_trust
+
+            if windows_trust.checks_available():
+                return None
+        except (ImportError, OSError, AttributeError):
+            pass
+        return "OpenSkydive could not verify Windows ACL ownership needed to trust the Codex CLI."
     if not hasattr(os, "getuid"):
         return (
-            "OpenSkydive could not find a trusted Codex CLI because file ownership checks "
-            "are unavailable on this platform. Choose another provider."
+            "OpenSkydive could not verify file ownership needed to trust the Codex CLI. Choose another provider."
         )
     return None
 
@@ -163,6 +192,10 @@ def _safe_owner(path: Path) -> bool:
     """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
     if ownership_issue():
         return False
+    if os.name == "nt":
+        from . import windows_trust
+
+        return windows_trust.safe_owner(path)
     try:
         st = path.stat()
     except OSError:
@@ -178,6 +211,8 @@ def trusted_executable(path: str | Path) -> str | None:
     and the file and folder a symlink points to. Else None."""
     p = Path(path)
     if not p.is_absolute():
+        return None
+    if os.name == "nt" and p.suffix.lower() != ".exe":
         return None
     try:
         real = p.resolve(strict=True)
@@ -221,13 +256,15 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
         p = os.path.expanduser(explicit)
         return trusted_executable(p) if os.path.isabs(p) else None
     seen: set[str] = set()
-    for folder in [*_candidate_dirs(home or Path.home()), *_path_dirs(env)]:
+    for folder in [*_candidate_dirs(home or Path.home(), env), *_path_dirs(env)]:
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = trusted_executable(os.path.join(folder, "codex"))
-        if found:
-            return found
+        names = ("codex.exe", "codex") if os.name == "nt" else ("codex",)
+        for name in names:
+            found = trusted_executable(os.path.join(folder, name))
+            if found:
+                return found
     return None
 
 
@@ -242,6 +279,17 @@ _ENV_KEEP = {
     "LANG",
     "TERM",
     "CODEX_HOME",
+    # Native Windows process startup and Codex account lookup need these. They
+    # contain paths, not credentials; API keys remain excluded.
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "HTTPS_PROXY",
@@ -258,15 +306,19 @@ _ENV_KEEP = {
 
 def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
     """A trimmed environment for Codex. PATH holds only trusted folders: where
-    `codex` was found, where it really lives (an npm install runs
-    `#!/usr/bin/env node`), the usual install folders and the system ones."""
+    `codex` was found, its real directory, the usual install folders and the
+    system ones. API keys are never forwarded."""
     env = os.environ if env is None else env
     out = {k: v for k, v in env.items() if k in _ENV_KEEP or k.startswith("LC_")}
     folders = [
         os.path.dirname(codex),
         os.path.dirname(os.path.realpath(codex)),
-        *_candidate_dirs(home or Path.home()),
-        *_SYSTEM_PATH,
+        *_candidate_dirs(home or Path.home(), env),
+        *(
+            [str(Path(env.get("SYSTEMROOT") or env.get("WINDIR")) / "System32")]
+            if os.name == "nt" and (env.get("SYSTEMROOT") or env.get("WINDIR"))
+            else _SYSTEM_PATH
+        ),
     ]
     path: list[str] = []
     for f in folders:
@@ -736,6 +788,10 @@ class ChatGPTProvider:
         if not client.account:
             raise ProviderError(f"the Codex CLI is not signed in. {SIGN_IN_HINT}")
         return client
+
+    async def warmup(self) -> None:
+        """Start the local app server without sending a prompt or screen."""
+        await self._client()
 
     def _thread_params(self, instructions: str) -> dict:
         p: dict[str, Any] = {

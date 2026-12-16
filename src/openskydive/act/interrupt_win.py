@@ -129,13 +129,28 @@ def run_hook(monitor) -> None:
                 pass
         return user32.CallNextHookEx(None, n_code, wparam, lparam)
 
+    anchor = None
+
     def mouse_proc(n_code, wparam, lparam):
+        nonlocal anchor
         if n_code >= 0:
             try:
-                parsed = mouse_event(int(wparam), MSLLHOOKSTRUCT.from_address(int(lparam)))
+                info = MSLLHOOKSTRUCT.from_address(int(lparam))
+                parsed = mouse_event(int(wparam), info)
                 if parsed:
                     kind, tagged = parsed
-                    monitor.handle(kind, None, tagged)
+                    threshold = getattr(monitor, "move_threshold_px", 0)
+                    if kind == "mouse_move" and threshold:
+                        # Accumulate small movements relative to a fixed point.
+                        # A deliberate move, even a slow one, still interrupts.
+                        point = (info.pt.x, info.pt.y)
+                        if tagged or anchor is None:
+                            anchor = point
+                        elif max(abs(point[0] - anchor[0]), abs(point[1] - anchor[1])) >= threshold:
+                            anchor = point
+                            monitor.handle(kind, None, False)
+                    else:
+                        monitor.handle(kind, None, tagged)
             except Exception:
                 pass
         return user32.CallNextHookEx(None, n_code, wparam, lparam)

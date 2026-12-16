@@ -114,8 +114,9 @@ def test_find_codex_uses_trusted_folders_and_never_installs(tmp_path):
     assert chatgpt.find_codex(None, env={"OPENSKYDIVE_CODEX_BIN": str(exe)}, home=tmp_path / "x") == str(exe)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows Codex discovery uses native ACL ownership checks")
 def test_doctor_without_posix_ownership_checks(tmp_path, monkeypatch):
-    """Windows has no getuid. Neither discovery nor an explicit path can establish trust."""
+    """Without POSIX ownership APIs, neither discovery nor an explicit path can establish trust."""
     exe = make_exe(tmp_path / "bin/codex")
     monkeypatch.delattr(os, "getuid", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)

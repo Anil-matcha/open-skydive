@@ -25,10 +25,12 @@ class UserInputMonitor:
         killswitch: KillSwitch,
         on_user_input: Callable[[str], None] | None = None,
         on_kill: Callable[[], None] | None = None,
+        move_threshold_px: int = 0,
     ):
         self.killswitch = killswitch
         self.on_user_input = on_user_input
         self.on_kill = on_kill
+        self.move_threshold_px = move_threshold_px
         self.last_user_input: float | None = None  # time.monotonic
         self.user_events = 0
         self.error: str | None = None
