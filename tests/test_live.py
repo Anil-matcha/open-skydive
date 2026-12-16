@@ -654,6 +654,33 @@ def test_make_backend_specs():
         raise AssertionError
 
 
+def test_realtime_backends_map_http_to_ws_and_skip_ssl(monkeypatch):
+    from openskydive.live.qwen import QwenOmniBackend
+
+    calls = []
+    cm = AsyncMock()
+    cm.__aenter__.return_value = AsyncMock()
+
+    def fake_connect(url, **kwargs):
+        calls.append((url, kwargs.get("ssl")))
+        return cm
+
+    monkeypatch.setattr("openskydive.live.openai.connect", fake_connect)
+
+    async def run():
+        oa_http = OpenAIRealtimeBackend(api_key="k", base_url="http://127.0.0.1:8080/v1")
+        oa_https = OpenAIRealtimeBackend(api_key="k", base_url="https://api.openai.com/v1")
+        qw_http = QwenOmniBackend(model="qwen-omni?v=1", api_key="k", base_url="http://127.0.0.1:8081/api-ws/v1")
+        await oa_http.connect("sys", [])
+        await oa_https.connect("sys", [])
+        await qw_http.connect("sys", [])
+
+    asyncio.run(run())
+    assert calls[0][0] == "ws://127.0.0.1:8080/v1/realtime?model=gpt-realtime-2.1" and calls[0][1] is None
+    assert calls[1][0] == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1" and calls[1][1] is not None
+    assert calls[2][0] == "ws://127.0.0.1:8081/api-ws/v1/realtime?model=qwen-omni%3Fv%3D1" and calls[2][1] is None
+
+
 def test_gemini_events_respects_interaction_status_and_tool_cancel():
     b = GeminiLiveBackend(api_key="k")
     b.session = StubGeminiSession(
