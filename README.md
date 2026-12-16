@@ -44,6 +44,8 @@ Pick one in onboarding or Settings, or on the command line with `--provider vend
 
 The plan-based options only run the other tool's command line. Open Skydive never reads its credentials, never passes it an API key, and runs it with every tool switched off so the model can only write commands.
 
+
+
 ## Using it
 
 ```bash
