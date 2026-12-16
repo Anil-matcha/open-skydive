@@ -81,6 +81,19 @@ def test_wav_roundtrip_and_resample(tmp_path):
     assert abs(len(resample(pcm, RATE, 24000)) / 2 - 0.2 * 24000) <= 2
 
 
+def test_resample_handles_odd_byte_slices_and_invalid_rates():
+    from openskydive.live.base import resample_pcm16
+
+    for fn in (resample, resample_pcm16):
+        assert fn(b"", 16000, 24000) == b""
+        assert fn(b"\x01", 16000, 24000) == b""
+        assert fn(b"\x01", 16000, 16000) == b""
+        out = fn(b"\x00\x10\x00\x20\xff", 16000, 24000)
+        assert len(out) % 2 == 0 and len(out) > 0
+        with pytest.raises(ValueError, match="positive"):
+            fn(b"\x00\x10", 0, 16000)
+
+
 def test_voice_pipeline_acts_before_utterance_ends(tmp_path):
     path = tmp_path / "speech.wav"
     write_wav(path, silence(0.3) + tone(2.5) + silence(0.8), RATE)
