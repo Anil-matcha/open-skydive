@@ -582,3 +582,13 @@ def test_mcp_point_tool_quotes_the_instruction():
     parsed = parse_line(args["lines"][0])
     assert parsed.verb == "point" and parsed.args["text"] == 'Click "Apply" \\ now'
     assert json.dumps(args)  # plain data over the control channel
+
+    async def go_multiline():
+        return await server.call_tool("openskydive_point", {"instruction": "Click Apply\r\non dialog\tnow"})
+
+    asyncio.run(go_multiline())
+    op, args = bridge.last
+    line = args["lines"][0]
+    assert "\n" not in line and "\r" not in line
+    parsed = parse_line(line)
+    assert parsed.verb == "point" and parsed.args["text"] == "Click Apply on dialog now"

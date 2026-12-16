@@ -204,7 +204,13 @@ def match(
     if verb == "press" and rest:
         chord = re.sub(r"^(the\s+)", "", rest, flags=re.I)
         chord = re.sub(r"\s+(key|keys)$", "", chord, flags=re.I).strip()
-        words = chord.replace("+", " ").split()
+        if m_plus := re.search(r"\+\s*\+$", chord):
+            stem = chord[: m_plus.start()].replace("+", " ").split()
+            words = [*stem, "+"] if stem else []
+        elif chord.endswith("+"):
+            words = []
+        else:
+            words = chord.replace("+", " ").split()
         if not words or len(words) > 5:
             return None
         keys = parse_combo("+".join(words))

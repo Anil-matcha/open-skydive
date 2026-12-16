@@ -659,6 +659,9 @@ class Brain:
                 min(frame.width, a["x"] + a["w"]),
                 min(frame.height, a["y"] + a["h"]),
             )
+            if box[2] <= box[0] or box[3] <= box[1]:
+                self.feedback.append(f"inspect {box}: region outside screenshot")
+                return
             crop = img.crop(box)
             scale = min(4.0, 640 / max(crop.width, crop.height, 1))
             if scale > 1:

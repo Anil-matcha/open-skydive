@@ -478,23 +478,55 @@ class LiveAgent:
         )
         return {"ok": True, "found": True, "ref": self._ref(f), "label": f.label, "via": f.via}
 
+    async def _resolve_refs(self, line: str) -> tuple[str | None, str | None]:
+        """Replace @"target" / @tN outside quoted strings with coordinates."""
+        out: list[str] = []
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            if ch in ('"', "'"):
+                start = i
+                i += 1
+                while i < n:
+                    if line[i] == "\\" and i + 1 < n:
+                        i += 2
+                        continue
+                    if line[i] == ch:
+                        i += 1
+                        break
+                    i += 1
+                out.append(line[start:i])
+                continue
+            if ch == "@":
+                m = REF.match(line, i)
+                if m:
+                    desc = m.group(1) or m.group(2)
+                    if desc:
+                        f = await self.resolver.find(desc)
+                        if f is None:
+                            return None, f"could not find {desc!r} on screen"
+                        self._ref(f)
+                    else:
+                        f = self.refs.get(m.group(3))
+                        if f is None:
+                            return None, f"unknown ref {m.group(3)}"
+                    out.append(f"{f.x} {f.y}")
+                    i = m.end()
+                    continue
+            out.append(ch)
+            i += 1
+        return "".join(out), None
+
     async def _resolve_line(self, line: str) -> tuple[str | None, str | None]:
         """Replace @"target" / @tN with coordinates. Returns (line, error)."""
-        m = REF.search(line)
-        if m:
-            desc = m.group(1) or m.group(2)
-            if desc:
-                f = await self.resolver.find(desc)
-                if f is None:
-                    return None, f"could not find {desc!r} on screen"
-                self._ref(f)
-            else:
-                f = self.refs.get(m.group(3))
-                if f is None:
-                    return None, f"unknown ref {m.group(3)}"
-            return line[: m.start()] + f"{f.x} {f.y}" + line[m.end() :], None
+        resolved, err = await self._resolve_refs(line)
+        if err or resolved is None:
+            return None, err
+        if resolved != line:
+            return resolved, None
         frame = self.s.ring.newest()
-        p = parse_line(line, width=frame.width if frame else None, height=frame.height if frame else None)
+        p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):
             return None, f"bad line {line!r}: {p.reason}"
         if p is None:
@@ -506,7 +538,7 @@ class LiveAgent:
             )
             if not near:
                 return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
-        return line, None
+        return resolved, None
 
     async def tool_act(self, lines: list[str] | str = ()) -> dict:
         if isinstance(lines, str):
@@ -537,19 +569,13 @@ class LiveAgent:
         frame = self.s.ring.newest()
         ready: list[str] = []
         for line in lines[:12]:
-            line = line.strip()
-            while m := REF.search(line):
-                desc = m.group(1) or m.group(2)
-                f = await self.resolver.find(desc) if desc else self.refs.get(m.group(3))
-                if f is None:
-                    return {"ok": False, "error": f"could not find {desc or m.group(3)!r} on screen"}
-                if desc:
-                    self._ref(f)
-                line = line[: m.start()] + f"{f.x} {f.y}" + line[m.end() :]
-            p = parse_line(line, width=frame.width if frame else None, height=frame.height if frame else None)
+            resolved, err = await self._resolve_refs(line.strip())
+            if err or resolved is None:
+                return {"ok": False, "error": err}
+            p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
             if not isinstance(p, Command) or p.verb not in draw.ALL_DRAW_VERBS:
                 reason = p.reason if isinstance(p, Rejected) else "not a draw line"
-                return {"ok": False, "error": f"{line!r}: {reason}"}
+                return {"ok": False, "error": f"{resolved!r}: {reason}"}
             ready.append(p.raw)
         async with self.act_lock:
             out = await self.s.live_act(ready)

@@ -401,6 +401,23 @@ def test_act_rejects_raw_coordinates_and_unknown_refs():
     assert by_ref["ok"] and near["ok"]
 
 
+def test_act_and_draw_resolve_multiple_refs_and_ignore_quoted_at_signs():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        drag = await a.tool_act(['drag @"search field" @"Search button"'])
+        typed = await a.tool_act(['type "contact @t1 or @\\"Search button\\""'])
+        drawn = await a.tool_draw(['label @"Search button" "ping @t1"'])
+        await s.live_stop()
+        return drag, typed, drawn
+
+    drag, typed, drawn = asyncio.run(run())
+    assert drag["ok"] and drag["done"][0].startswith("drag 1036 568 1200 568"), drag
+    assert typed["ok"] and '@t1 or @\\"Search button\\"' in typed["done"][0], typed
+    assert drawn["done"][0].startswith('label 1200 568 "ping @t1"'), drawn
+
+
 def test_draw_tool_draws_at_found_targets_and_never_acts():
     async def run():
         s, _ = local_session()
@@ -652,6 +669,33 @@ def test_make_backend_specs():
         assert "unknown live provider" in str(exc)
     else:
         raise AssertionError
+
+
+def test_realtime_backends_map_http_to_ws_and_skip_ssl(monkeypatch):
+    from openskydive.live.qwen import QwenOmniBackend
+
+    calls = []
+    cm = AsyncMock()
+    cm.__aenter__.return_value = AsyncMock()
+
+    def fake_connect(url, **kwargs):
+        calls.append((url, kwargs.get("ssl")))
+        return cm
+
+    monkeypatch.setattr("openskydive.live.openai.connect", fake_connect)
+
+    async def run():
+        oa_http = OpenAIRealtimeBackend(api_key="k", base_url="http://127.0.0.1:8080/v1")
+        oa_https = OpenAIRealtimeBackend(api_key="k", base_url="https://api.openai.com/v1")
+        qw_http = QwenOmniBackend(model="qwen-omni?v=1", api_key="k", base_url="http://127.0.0.1:8081/api-ws/v1")
+        await oa_http.connect("sys", [])
+        await oa_https.connect("sys", [])
+        await qw_http.connect("sys", [])
+
+    asyncio.run(run())
+    assert calls[0][0] == "ws://127.0.0.1:8080/v1/realtime?model=gpt-realtime-2.1" and calls[0][1] is None
+    assert calls[1][0] == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1" and calls[1][1] is not None
+    assert calls[2][0] == "ws://127.0.0.1:8081/api-ws/v1/realtime?model=qwen-omni%3Fv%3D1" and calls[2][1] is None
 
 
 def test_gemini_events_respects_interaction_status_and_tool_cancel():

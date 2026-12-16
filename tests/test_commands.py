@@ -69,6 +69,8 @@ def test_rejections():
     assert isinstance(parse_line("press cmd+notakey"), Rejected)
     assert isinstance(parse_line("wait 999999"), Rejected)
     assert isinstance(parse_line("click 2000 10", width=1280, height=800), Rejected)
+    assert isinstance(parse_line("inspect 2000 10 50 50", width=1280, height=800), Rejected)
+    assert isinstance(parse_line("inspect -10 10 50 50", width=1280, height=800), Rejected)
     assert isinstance(parse_line("click 1 2 sideways"), Rejected)
     assert isinstance(parse_line("task activate abc"), Rejected)
     assert isinstance(parse_line('type ""'), Rejected)

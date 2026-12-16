@@ -214,6 +214,23 @@ def test_inspect_gets_another_turn_then_the_answer_ends_the_run():
     assert rec.seen[-2:] == ['say "It is the field on the left."', "point 40 18"]  # no table: pixels stay
 
 
+def test_inspect_outside_frame_reports_feedback_without_crashing():
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (W, H), "white").save(buf, "JPEG")
+    brain, _ = guide_brain(['say "ok"\n'])
+    f = Frame(buf.getvalue(), W, H, 0.0)
+    for args in ({"x": W + 10, "y": 0, "w": 20, "h": 20}, {"x": -40, "y": 0, "w": 20, "h": 20}):
+        brain.feedback.clear()
+        brain.extra_images.clear()
+        brain._inspect(Command("inspect", args, "inspect"), f)
+        assert not brain.extra_images
+        assert any("outside screenshot" in msg for msg in brain.feedback)
+
+
 def test_a_turn_of_only_refused_lines_gets_another_turn():
     brain, rec = guide_brain(["click 40 18\npress return\n", 'say "Click the field at the top."\npoint 40 18\n'])
     result = asyncio.run(brain.run("search for Jev"))
