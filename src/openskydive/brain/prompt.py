@@ -8,7 +8,7 @@ from ..types import Frame
 _MAC_SHORTCUTS = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps.
 - Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, type the item name, then press down and return."""
 # Off macOS the shortcut key is ctrl; `cmd` (alias win) is the Windows or Super key.
-_WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
+_WINDOWS_SHORTCUTS = """- Use ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Windows key: press it alone, never in a shortcut.
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
@@ -237,6 +237,17 @@ def system_prompt(
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+    if app_client and not guide and platform == "windows":
+        prompt = prompt.replace(
+            "wait MS ",
+            'open "Name"               (launch an installed app by name, e.g. open "Notepad")\nwait MS ',
+            1,
+        )
+        prompt += (
+            '\nUse open "Name" to launch apps. Do not type app names into Start or web search. '
+            'Check the new screen and input focus before typing. Continue through every requested step. '
+            'If the app name is unclear, ask with say instead of guessing.\n'
+        )
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1

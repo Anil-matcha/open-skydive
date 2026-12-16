@@ -372,7 +372,16 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "noop" }));
         }
         let target = self.binding();
-        safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        // A full-screen Background session has no bound app until one is
+        // launched. Allow only the explicit `open` command in that state so
+        // the user can start an app, then reconnect in Private mode to work in it.
+        let open_to_start_app = self.cfg.mode == Mode::Background
+            && target.is_none()
+            && matches!(&line, Line::Open { .. })
+            && c.mode.map(|mode| mode == self.cfg.mode).unwrap_or(true);
+        if !open_to_start_app {
+            safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        }
         if line.is_element() {
             return self.run_element(c, &line);
         }
@@ -452,9 +461,9 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; acting delegates
+    /// to the platform launcher.
+    fn open(&mut self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
             && app(name) != app(target)
@@ -464,7 +473,8 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        let via = self.b.launcher.open_app(name)?;
+        Ok(json!({ "via": via }))
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {

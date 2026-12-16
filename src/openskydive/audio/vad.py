@@ -42,6 +42,10 @@ class EnergyVAD:
     _total_samples: int = 0
 
     @property
+    def silence_ms(self) -> float:
+        return self._silent_samples * 1000 / self.rate
+
+    @property
     def _t(self) -> float:
         return self._total_samples / self.rate
 

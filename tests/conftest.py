@@ -14,7 +14,7 @@ import pytest
 
 ISSUE = "issue #63"
 
-POSIX_UID = "the ChatGPT plan provider calls os.getuid, so it cannot run on Windows"
+POSIX_UID = "uses POSIX-only Codex stubs, ownership modes or process fixtures; Windows uses native ACL checks"
 POSIX_MODES = "checks POSIX file modes (0700 folders, 0600 files); Windows uses ACLs"
 TMP_PATH = "hard-codes /tmp, which Windows does not have"
 MAC_KEYS = "confirms a macOS shortcut (cmd+delete); a Windows brain gates Windows key names"

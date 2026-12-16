@@ -103,6 +103,9 @@ KEY_CODES: dict[str, int] = {
     "rightcontrol": 62,
 }
 
+if sys.platform == "win32":
+    KEY_CODES["mediastop"] = 0xB2
+
 ALIASES: dict[str, str] = {
     "command": "cmd",
     "meta": "cmd",

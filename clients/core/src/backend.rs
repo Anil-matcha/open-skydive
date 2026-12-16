@@ -71,10 +71,25 @@ pub trait Input {
     }
 }
 
+/// Opens an application by its executable name without passing through a shell.
+pub trait AppLauncher {
+    fn open_app(&mut self, name: &str) -> Result<&'static str, String>;
+}
+
+/// Default for clients that do not implement app launching yet.
+pub struct NoAppLauncher;
+
+impl AppLauncher for NoAppLauncher {
+    fn open_app(&mut self, _name: &str) -> Result<&'static str, String> {
+        Err("bad_command: this client cannot open apps or folders yet".into())
+    }
+}
+
 /// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,
     pub ax: Box<dyn Accessibility>,
     pub input: Box<dyn Input>,
     pub probe: Box<dyn ProcessProbe>,
+    pub launcher: Box<dyn AppLauncher>,
 }
