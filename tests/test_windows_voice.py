@@ -142,3 +142,41 @@ def test_app_resolution(monkeypatch, tmp_path):
     exe.touch()
     windows.open_windows_app("Calculator")
     launch.assert_called_once_with([str(exe)], shell=False, close_fds=True)
+
+
+def test_resumed_speech_discards_early_decode():
+    finals = []
+    stt = NS(transcribe=AsyncMock(side_effect=["open", "open calculator"]))
+
+    async def chunks():
+        tone = b"\x00\x20" * 1600
+        silence = bytes(len(tone))
+        for chunk in [tone, silence, tone, silence, silence, silence]:
+            yield chunk, 16000
+            await asyncio.sleep(0)
+
+    pipe = voice.VoicePipeline(
+        stt, None, partial_every_s=None, decode_after_ms=100, hangover_ms=300, on_final=finals.append
+    )
+    asyncio.run(pipe.run(chunks()))
+    assert stt.transcribe.await_count == 2
+    assert finals == ["open calculator"]
+
+
+def test_continuous_listener_stops_without_dispatch(monkeypatch, brain):
+    async def chunks():
+        yield b"\x00\x20" * 3200, 16000
+        yield bytes(32000), 16000
+
+    stt = NS(name="offline", transcribe=AsyncMock(return_value="stop listening"))
+    monkeypatch.setattr(voice, "make_stt", lambda *a: stt)
+    monkeypatch.setattr(voice, "mic_chunks", chunks)
+    monkeypatch.setattr(voice, "packaged_apps", lambda: {})
+    brain.provider = NS(warmup=AsyncMock())
+    brain.killswitch.trigger = Mock(side_effect=lambda reason: setattr(brain.killswitch, "stopped", True))
+    args = NS(voice_model=None, voice_file=None, voice_loop=True)
+    plan = AsyncMock()
+    assert asyncio.run(voice.listen(args, NS(stt="fake"), brain, None, plan, print)) == 0
+    brain.killswitch.trigger.assert_called_once_with("voice stop")
+    plan.assert_not_awaited()
+    brain.executor.execute.assert_not_awaited()
