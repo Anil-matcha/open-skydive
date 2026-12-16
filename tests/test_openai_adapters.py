@@ -198,7 +198,24 @@ class AdapterTests(IsolatedAsyncioTestCase):
             client.assert_not_called()
 
     async def test_responses_http_error_matches_provider_contract(self):
-        with mock_http(lambda _: httpx.Response(503, json={"error": "service unavailable"})):
+        with mock_http(
+            lambda _: httpx.Response(503, json={"error": {"message": "service unavailable"}, "user_id": "secret-uid"})
+        ):
             stream = OpenAIResponses(api_key="fake-test-key").stream([Message("user", "Hello")])
-            with self.assertRaisesRegex(ProviderError, "HTTP 503"):
+            with self.assertRaisesRegex(ProviderError, "HTTP 503") as ctx:
                 await anext(stream)
+            self.assertIn("service unavailable", str(ctx.exception))
+            self.assertNotIn("secret-uid", str(ctx.exception))
+
+    async def test_responses_skips_blank_or_non_json_sse_lines(self):
+        class Stream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b": keepalive\n\ndata:\n\ndata: not-json\n\n"
+                yield b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+                yield b'data: {"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":1}}}\n\n'
+
+        with mock_http(lambda _: httpx.Response(200, stream=Stream())):
+            p = OpenAIResponses(api_key="test")
+            out = [chunk async for chunk in p.stream([Message("user", "Hi")])]
+        self.assertEqual(out, ["ok"])
+        self.assertEqual((p.timing.input_tokens, p.timing.output_tokens), (3, 1))
