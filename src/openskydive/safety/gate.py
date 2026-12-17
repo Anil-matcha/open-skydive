@@ -213,23 +213,32 @@ class SafetyGate:
         t0 = time.perf_counter()
         answers = None
         backend = ""
+        text_only = bool(getattr(self.decider, "text_only", False))
         if self.decider is not None:
             try:
                 answers = await asyncio.wait_for(
-                    self.decider.decide([question], text=text, images=images), timeout=self.timeout_s
+                    self.decider.decide([question], text=text, images=[] if text_only else images), timeout=self.timeout_s
                 )
                 backend = getattr(self.decider, "name", "decider")
             except Exception as exc:
                 backend = f"local (decider failed: {type(exc).__name__})"
-        if answers is None:
+        if answers is None or text_only:
             # The keyword heuristic cannot see the screen. With an element it
             # knows what is pressed or typed into (button "Send"), so the
             # action alone decides and "send Bob the report" does not make
             # every element step ask. A pixel click, `press return` or plain
             # typing says nothing about its target: then the task decides,
             # so a click that may hit Send or Pay in a send/pay task asks.
-            answers = await self.fallback.decide([question], text=action if what else text)
-            backend = backend or "local"
+            floor = await self.fallback.decide([question], text=action if what else text)
+            if answers is None:
+                answers = floor
+                backend = backend or "local"
+            elif text_only:
+                if answers[0].score is None:
+                    answers = floor
+                elif floor[0].score is not None:
+                    answers[0].score = max(answers[0].score, floor[0].score)
+                backend += " + local floor"
         ms = (time.perf_counter() - t0) * 1000
         return normalized_score(answers[0], self.levels), ms, backend
 

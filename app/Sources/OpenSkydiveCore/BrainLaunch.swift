@@ -68,16 +68,33 @@ public enum BrainLaunch {
     /// brain uses for push-to-talk speech-to-text and the safety checker (it
     /// falls back to an offline checker without one). Other saved keys stay
     /// in the Keychain.
-    public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
+    public static func brainKeyAccounts(provider name: String, liveProvider: String, decider: String? = nil) -> [String] {
         let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
         let liveKey = ["gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY",
                        "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
                        "openai": "OPENAI_API_KEY"][liveVendor]
         var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY"].compactMap({ $0 }) where !out.contains(a) {
+        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY", deciderKeyAccount(decider)].compactMap({ $0 }) where !out.contains(a) {
             out.append(a)
         }
         return out
+    }
+
+    /// The key required by the configured decision backend, if it has one.
+    public static func deciderKeyAccount(_ spec: String?) -> String? {
+        guard let spec else { return nil }
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let vendor = parts.first?.lowercased() else { return nil }
+        let rest = parts.count > 1 ? parts[1] : ""
+        if vendor == "structured" { return deciderKeyAccount(rest) }
+        if ["jev", "typesafe"].contains(vendor), rest.lowercased().hasPrefix("openrouter:") { return "OPENROUTER_API_KEY" }
+        switch vendor {
+        case "openrouter": return "OPENROUTER_API_KEY"
+        case "openai", "openai-decisions", "decisions": return "OPENAI_API_KEY"
+        case "gemini", "gemini-decision", "gemini-live", "gemini-computer-use": return "GEMINI_API_KEY"
+        case "jev", "typesafe": return "TYPESAFE_API_KEY"
+        default: return nil
+        }
     }
 
     /// Environment for the brain the app starts: the app's own environment,

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import OpenSkydiveClient
 import OpenSkydiveCore
 import SwiftUI
@@ -39,20 +40,53 @@ struct AppReadinessView: View {
     @ObservedObject var state: AppState
     var openModels: () -> Void
     var openPrivacy: () -> Void
+    var openShortcuts: () -> Void
     @StateObject private var mic = MicrophonePermission()
     @State private var screenGranted = CGPreflightScreenCaptureAccess()
     @State private var accessibilityGranted = AXIsProcessTrusted()
     @State private var reportCopied = false
+    @State private var readinessClock = Date()
 
     private var selected: BrainLaunch.Provider { BrainLaunch.provider(named: state.provider) }
 
     private var checks: [Check] {
-        [brainCheck, disclosureCheck, modelCheck,
-         permissionCheck("Screen Recording", granted: screenGranted,
-                         detail: "Needed to share your screen with the selected model."),
+        [brainCheck, disclosureCheck, modelCheck, screenCheck, frameCheck, shortcutCheck,
          permissionCheck("Accessibility", granted: accessibilityGranted,
                          detail: "Needed to read app controls and operate them."),
          microphoneCheck, privateTargetCheck]
+    }
+
+    private var screenCheck: Check {
+        if state.hasRecentScreenFrame(at: readinessClock) {
+            return Check(id: "Screen Recording", title: "Screen Recording",
+                         detail: "A recent real screen frame confirms capture is working.", mark: .ready)
+        }
+        return permissionCheck("Screen Recording", granted: screenGranted,
+                               detail: "Needed to share your screen with the selected model.")
+    }
+
+    private var frameCheck: Check {
+        if state.hasRecentScreenFrame(at: readinessClock) {
+            return Check(id: "screen-frames", title: "Screen capture stream",
+                         detail: "A real frame arrived recently.", mark: .ready)
+        }
+        if state.status == .connected {
+            return Check(id: "screen-frames", title: "Screen capture stream",
+                         detail: "No recent screen frame arrived from the connected session.", mark: .attention)
+        }
+        return Check(id: "screen-frames", title: "Screen capture stream",
+                     detail: "Checked while the brain is connected.", mark: .optional, required: false)
+    }
+
+    private var shortcutCheck: Check {
+        switch state.talkShortcutRegistered {
+        case true:
+            return Check(id: "talk-shortcut", title: "Talk shortcut", detail: "Registered and ready.", mark: .ready)
+        case false:
+            return Check(id: "talk-shortcut", title: "Talk shortcut", detail: state.shortcutNote ?? "The shortcut is already in use. Choose another in Settings > Shortcuts.", mark: .attention)
+        case nil:
+            return Check(id: "talk-shortcut", title: "Talk shortcut", detail: "Checking shortcut registration.", mark: .checking)
+        }
     }
 
     private var brainCheck: Check {
@@ -179,8 +213,11 @@ struct AppReadinessView: View {
                 if selected.keyAccount.map({ !KeychainStore.has(account: $0) }) == true {
                     Button("Open API key settings", action: openModels)
                 }
-                if !screenGranted || !accessibilityGranted || (state.captureMode == .app && state.sharedApp == nil) {
+                if (!screenGranted && !state.hasRecentScreenFrame) || !accessibilityGranted || (state.captureMode == .app && state.sharedApp == nil) {
                     Button("Open privacy settings", action: openPrivacy)
+                }
+                if state.talkShortcutRegistered == false {
+                    Button("Review talk shortcut", action: openShortcuts)
                 }
                 if selected.vendor == "chatgpt" {
                     Button("Check ChatGPT sign-in") { state.checkChatGPTPlan() }
@@ -210,6 +247,7 @@ struct AppReadinessView: View {
         }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { readinessClock = $0 }
     }
 
     @ViewBuilder private func checkRow(_ check: Check) -> some View {
@@ -228,7 +266,9 @@ struct AppReadinessView: View {
     private func refresh() {
         screenGranted = CGPreflightScreenCaptureAccess()
         accessibilityGranted = AXIsProcessTrusted()
+        readinessClock = Date()
         mic.refresh()
+        state.recordReadiness()
         reportCopied = false
     }
 }

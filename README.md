@@ -55,6 +55,28 @@ openskydive replay runs/                                 # timing table of the l
 openskydive mcp                                          # let other agents use it
 ```
 
+The safety decision backend can be set with `--decider` or `decider` in
+`~/.config/openskydive/config.toml`:
+
+```bash
+openskydive run --decider gemini-decision:gemini-decision-2 --text "open Notepad"
+openskydive run --decider nemotron --text "open Notepad"  # local System One endpoint; text only
+```
+
+Gemini Decisions uses `GEMINI_API_KEY` and can inspect the current frame.
+Nemotron uses `base_urls.nemotron` (default `http://127.0.0.1:8000/v1`), needs
+no key, and never sends screenshots; it combines its risk score with the local
+safety check. Its visual Live `check` tool is unavailable. The macOS app names
+the configured decision backend in its data-sharing disclosure when it will
+receive data.
+
+On macOS, **Settings > Readiness** also records a private, machine-readable
+snapshot at `~/Library/Application Support/OpenSkydive/readiness.json`.
+`openskydive doctor` reads it to report OpenSkydive.app's own permissions and
+talk shortcut separately from the terminal's grants. The snapshot contains
+status categories only, not keys, model IDs, URLs, logs, requests, or screen
+content.
+
 In the app, hold the talk shortcut (Control+Space by default), speak, and release. Three modes:
 
 - **Dry-run** shows what it would do and sends nothing.

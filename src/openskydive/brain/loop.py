@@ -289,7 +289,8 @@ class Brain:
             return None
         t0 = time.perf_counter()
         try:
-            answers = await asyncio.wait_for(self.decider.decide(questions, text=text, images=list(images)), 8.0)
+            decision_images = [] if getattr(self.decider, "text_only", False) else list(images)
+            answers = await asyncio.wait_for(self.decider.decide(questions, text=text, images=decision_images), 8.0)
         except Exception as exc:
             self.print(f"decide {','.join(q.name for q in questions)} failed: {type(exc).__name__}: {str(exc)[:120]}")
             self._log("decision_error", questions=[q.name for q in questions], error=str(exc)[:300])

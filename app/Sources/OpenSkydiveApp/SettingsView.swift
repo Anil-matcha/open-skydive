@@ -45,7 +45,8 @@ struct SettingsView: View {
                 case .readiness:
                     AppReadinessView(state: state,
                                      openModels: { pane = .models },
-                                     openPrivacy: { pane = .privacy })
+                                     openPrivacy: { pane = .privacy },
+                                     openShortcuts: { pane = .shortcuts })
                 case .models: models
                 case .safety: safety
                 case .privacy: privacy

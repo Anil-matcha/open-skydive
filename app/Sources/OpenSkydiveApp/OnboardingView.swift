@@ -359,8 +359,13 @@ struct OnboardingView: View {
         let model = provider == state.provider ? state.model : state.defaultModel(for: provider)
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
-                                      localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
-        return r.isEmpty ? "Data stays on this Mac" : "Data goes to \(Disclosure.list(r))"
+                                      localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal,
+                                      decider: state.configuredDecider, deciderKeyAvailable: state.deciderKeyAvailable)
+        let textOnlyDecider = state.configuredDecider.split(separator: ":", maxSplits: 1).first?.lowercased() == "nemotron"
+            ? Disclosure.deciderCompany(state.configuredDecider) : nil
+        let named = textOnlyDecider.map { recipient in r.filter { $0 != recipient } } ?? r
+        let base = named.isEmpty ? "Data stays on this Mac" : "Data goes to \(Disclosure.list(named))"
+        return textOnlyDecider.map { base + ". Safety-check text only goes to \($0), not screenshots or audio." } ?? base
     }
 
     func pick(_ name: String) {

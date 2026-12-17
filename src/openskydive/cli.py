@@ -70,6 +70,7 @@ def _key_vendor(spec: str) -> str | None:
         "lmstudio",
         "vllm",
         "openai-compatible",
+        "nemotron",
         "whisper-local",
         "chatgpt",
         "codex",
@@ -82,6 +83,8 @@ def _key_vendor(spec: str) -> str | None:
     return {
         "openai-decisions": "openai",
         "decisions": "openai",
+        "gemini-decision": "gemini",
+        "gemini": "gemini",
         "jev": "typesafe",
         "claude": "anthropic",
         "google": "gemini",
@@ -559,6 +562,12 @@ def cmd_doctor(args) -> int:
     perms = _perm_checks()
     for name, status, why in perms:
         print(f"  {name:<17} {status:<14} {why}")
+    app_readiness_fixes: list[str] = []
+    if sys.platform == "darwin":
+        from .app_readiness import read_status, report
+
+        lines, app_readiness_fixes = report(read_status())
+        print("\n" + "\n".join(lines))
     try:
         from .capture.displays import cursor_position, list_displays
 
@@ -618,6 +627,7 @@ def cmd_doctor(args) -> int:
     if "signed in with ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
     fixes = doctor_fixes(perms, keys, up, cfg, _host_app())
+    fixes.extend(app_readiness_fixes)
     if point_fix:
         fixes.append(point_fix)
     if voice_fix:
@@ -1145,7 +1155,10 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
     r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
-    r.add_argument("--decider", help="local | openai:gpt-6-luna | structured:<provider> | jev")
+    r.add_argument(
+        "--decider",
+        help="local | openai:gpt-6-luna | gemini-decision[:model] | structured:<provider> | jev | nemotron[:model]",
+    )
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")

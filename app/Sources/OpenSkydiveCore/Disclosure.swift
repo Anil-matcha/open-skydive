@@ -13,8 +13,47 @@ public enum Disclosure {
         case "chatgpt", "codex": return "OpenAI"  // ChatGPT plan: screenshots go to OpenAI through the Codex CLI
         case "anthropic": return "Anthropic"
         case "gemini", "gemini-live", "gemini-computer-use": return "Google"
+        case "gemini-decision": return "Google"
+        case "typesafe": return "TypeSafe"
         case "deepseek": return "DeepSeek"
         case "dashscope", "qwen", "qwen-omni": return "Alibaba Cloud"
+        default: return nil
+        }
+    }
+
+    /// The app and the CLI use the same configured safety-check backend.
+    /// Only the root `decider` setting is read from the trusted user config.
+    public static func deciderSpec(env: [String: String], configText: String?) -> String {
+        if let value = env["OPENSKYDIVE_DECIDER"]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            return value
+        }
+        guard let text = configText else { return "openai:gpt-6-luna" }
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.hasPrefix("["), let eq = trimmed.firstIndex(of: "=") else { continue }
+            let key = trimmed[..<eq].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\"", with: "")
+            guard key == "decider" else { continue }
+            let value = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            if !value.isEmpty { return value }
+        }
+        return "openai:gpt-6-luna"
+    }
+
+    /// The recipient for a configured decision backend. Local backends return nil.
+    public static func deciderCompany(_ spec: String) -> String? {
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let vendor = parts.first?.lowercased() else { return nil }
+        let rest = parts.count > 1 ? parts[1] : ""
+        if vendor == "structured" { return deciderCompany(rest) }
+        if ["jev", "typesafe"].contains(vendor), rest.lowercased().hasPrefix("openrouter:") { return "OpenRouter" }
+        switch vendor {
+        case "openrouter": return "OpenRouter"
+        case "openai", "openai-decisions", "decisions": return "OpenAI"
+        case "gemini", "gemini-decision": return "Google"
+        case "jev", "typesafe": return "TypeSafe"
+        case "nemotron": return "your Nemotron server"
         default: return nil
         }
     }
@@ -60,7 +99,8 @@ public enum Disclosure {
     /// goes to the Live model's company and it is not named. OpenAI stays
     /// named with its key saved: the safety check still uses it.
     public static func recipients(provider: String, model: String? = nil, liveProvider: String?, openAIKey: Bool,
-                                  localBaseURL: String? = nil, voiceLocal: Bool = false) -> [String] {
+                                  localBaseURL: String? = nil, voiceLocal: Bool = false,
+                                  decider: String? = nil, deciderKeyAvailable: Bool = false) -> [String] {
         var out: [String] = []
         func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
         add(plannerName(provider: provider, model: model))
@@ -69,6 +109,9 @@ public enum Disclosure {
             add(company(vendor: String(vendor)))
         }
         if openAIKey { add("OpenAI") }
+        if let decider, deciderKeyAvailable || decider.split(separator: ":", maxSplits: 1).first?.lowercased() == "nemotron" {
+            add(deciderCompany(decider))
+        }
         return out
     }
 
@@ -121,15 +164,18 @@ public enum Disclosure {
     /// The first-run screen, shown once before any frame is sent. With
     /// `voiceLocal`, speech becomes text on this Mac and the voice is not sent.
     /// With memory on (the default) it also says what memory sends.
-    public static func firstRun(recipients: [String], voiceLocal: Bool = false, memoryOn: Bool = false) -> String {
+    public static func firstRun(recipients: [String], voiceLocal: Bool = false, memoryOn: Bool = false,
+                                textOnlyDecider: String? = nil) -> String {
         guard !recipients.isEmpty else {
             let base = "OpenSkydive reads your screen, your voice and the text of the app you are using on this Mac only, while it is running."
-            return memoryOn ? base + " " + memoryLocal : base
+            let withMemory = memoryOn ? base + " " + memoryLocal : base
+            return textOnlyDecider.map { withMemory + " Safety-check text and app context go to \($0); no screenshots or audio go there." } ?? withMemory
         }
         let base = voiceLocal
             ? "OpenSkydive sends your screen and the text of the app you are using to \(list(recipients)), while it is running. Your voice stays on this Mac."
             : "OpenSkydive sends your screen, your voice and the text of the app you are using to \(list(recipients)), while it is running."
-        return memoryOn ? base + " " + memorySent : base
+        let withMemory = memoryOn ? base + " " + memorySent : base
+        return textOnlyDecider.map { withMemory + " Safety-check text and app context also go to \($0); no screenshots or audio go there." } ?? withMemory
     }
 
     static let voiceStays = "; your voice stays on this Mac"
@@ -145,10 +191,16 @@ public enum Disclosure {
     /// Turning Live on later asks again with it named (`Consent`).
     public static func firstRun(provider: String, model: String?, liveProvider: String, liveOn: Bool,
                                 openAIKey: Bool, localBaseURL: String? = nil, voiceLocal: Bool = false,
-                                memoryOn: Bool = false) -> String {
-        firstRun(recipients: recipients(provider: provider, model: model, liveProvider: liveOn ? liveProvider : nil,
-                                        openAIKey: openAIKey, localBaseURL: localBaseURL, voiceLocal: voiceLocal),
-                 voiceLocal: voiceLocal, memoryOn: memoryOn)
+                                memoryOn: Bool = false, decider: String? = nil,
+                                deciderKeyAvailable: Bool = false) -> String {
+        let textOnlyDecider = decider?.split(separator: ":", maxSplits: 1).first?.lowercased() == "nemotron"
+            ? decider.flatMap(deciderCompany) : nil
+        let named = recipients(provider: provider, model: model, liveProvider: liveOn ? liveProvider : nil,
+                               openAIKey: openAIKey, localBaseURL: localBaseURL, voiceLocal: voiceLocal,
+                               decider: decider, deciderKeyAvailable: deciderKeyAvailable)
+        let recipientNames = textOnlyDecider.map { recipient in named.filter { $0 != recipient } } ?? named
+        return firstRun(recipients: recipientNames, voiceLocal: voiceLocal, memoryOn: memoryOn,
+                        textOnlyDecider: textOnlyDecider)
     }
 
     /// What the user agreed to: the set of companies named in the disclosure

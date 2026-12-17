@@ -3,11 +3,13 @@
 Specs:
   local                          offline heuristics (default, no network)
   openai:gpt-6-luna              OpenAI Decisions API
+  gemini-decision[:<model>]      Google Gemini Decisions API
   structured:<provider spec>     JSON answers from any provider, e.g.
                                  structured:openrouter:google/gemini-2.5-flash
   jev[:<model>]                  TypeSafe Jev (optional)
   jev:openrouter:<model>         Jev through OpenRouter's Decisions API,
                                  e.g. jev:openrouter:typesafe/jev-1.14
+  nemotron[:<model>]             Text-only Nemotron Decisions on a local server
 """
 
 from __future__ import annotations
@@ -28,9 +30,12 @@ DECIDERS: dict[str, str] = {
     "openai": "openai_decisions",
     "openai-decisions": "openai_decisions",
     "decisions": "openai_decisions",
+    "gemini-decision": "gemini_decisions",
+    "gemini": "gemini_decisions",
     "structured": "structured",
     "jev": "jev",
     "typesafe": "jev",
+    "nemotron": "nemotron",
 }
 
 
