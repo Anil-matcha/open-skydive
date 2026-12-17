@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 
 from openskydive.providers import claude_code as cc
 from openskydive.providers import get_provider
@@ -41,14 +42,19 @@ def test_vendor_resolves():
 
 
 def test_stream_with_fake_cli(tmp_path, monkeypatch):
-    script = tmp_path / "claude"
+    script = tmp_path / "claude.py"
+    events = [
+        {
+            "type": "stream_event",
+            "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "click 5 6" + chr(10)}},
+        },
+        {"type": "result", "is_error": False, "result": "click 5 6" + chr(10)},
+    ]
     script.write_text(
-        "#!/bin/sh\ncat >/dev/null\n"
-        'printf "%s\\n" \'{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"click 5 6\\n"}}}\'\n'
-        'printf "%s\\n" \'{"type":"result","is_error":false,"result":"click 5 6\\n"}\'\n'
+        "import json, sys\nsys.stdin.read()\nfor event in " + repr(events) + ": print(json.dumps(event))\n"
     )
-    script.chmod(0o755)
-    monkeypatch.setattr(cc, "find_claude", lambda *a, **k: str(script))
+    monkeypatch.setattr(cc, "find_claude", lambda *a, **k: sys.executable)
+    monkeypatch.setattr(cc, "build_argv", lambda _exe, _model, _system: [sys.executable, str(script)])
 
     async def go():
         out = []

@@ -135,7 +135,7 @@ def test_a_page_is_most_of_the_frame_height_and_another_page_repeats_it():
 def test_plan_lines_parse_and_pass_through_the_gate():
     lines = []
     for text in ["scroll down", "next tab", "zoom in", "press cmd+t", "press cmd++", "type hi", "open Safari"]:
-        lines += instant.plan(instant.match(text), 640, 400)
+        lines += instant.plan(instant.match(text, platform="macos"), 640, 400)
     assert lines == [
         "scroll 320 200 0 360",
         "press control+tab",

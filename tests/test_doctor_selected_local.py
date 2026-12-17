@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from openskydive import cli
+from openskydive import app_readiness
 from openskydive.cli import doctor_fixes, main
 from openskydive.config import Config
 
@@ -46,6 +47,8 @@ def _doctor(monkeypatch, capsys, tmp_path, provider: str, handler) -> str:
     monkeypatch.setattr(cli, "_port_open", lambda host, port: True)
     monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("ok", None))
     monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("not used", None))
+    monkeypatch.setattr(app_readiness, "read_status", lambda: {})
+    monkeypatch.setattr(app_readiness, "report", lambda status: ([], []))
     assert main(["doctor", "--config", str(toml)]) == 0
     return capsys.readouterr().out
 

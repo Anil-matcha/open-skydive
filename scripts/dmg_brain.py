@@ -454,7 +454,7 @@ def leaks(app: Path, needles: list[bytes]) -> list[str]:
             continue
         data = p.read_bytes()
         if any(n in data for n in needles):
-            found.append(str(p.relative_to(app)))
+            found.append(p.relative_to(app).as_posix())
     return found
 
 

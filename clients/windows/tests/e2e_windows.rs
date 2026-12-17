@@ -308,6 +308,10 @@ fn full_screen_capture_sends_the_primary_display() {
     if !enabled() {
         return;
     }
+    if std::env::var("OPENSKYDIVE_WINDOWS_E2E_FULLSCREEN").as_deref() != Ok("1") {
+        eprintln!("skipped: set OPENSKYDIVE_WINDOWS_E2E_FULLSCREEN=1 on a desktop that supports full-screen capture");
+        return;
+    }
     win::init().unwrap();
     let mut b = win::backends(None).unwrap();
     let bounds = b.capture.display_bounds(1).unwrap();

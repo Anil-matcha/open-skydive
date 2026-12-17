@@ -449,6 +449,7 @@ fn client_executable() -> Option<PathBuf> {
     None
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn sibling_binary(name: &str) -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let candidate = executable.parent()?.join(name);

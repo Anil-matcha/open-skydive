@@ -626,7 +626,7 @@ def cmd_doctor(args) -> int:
     print(f"Voice (speech-to-text): {voice_line}")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print(f"ChatGPT plan: {plan_line}")
-    keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
+    keys = {v for v in KEY_ENV_FOR if cfg.api_key_source(v)}
     up = _local_up(local)
     if "signed in with ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
