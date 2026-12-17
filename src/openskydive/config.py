@@ -228,7 +228,7 @@ class Config:
 
     def has_api_key(self, vendor: str) -> bool:
         """Whether a key is present, without returning its value or env name."""
-        return any(bool(os.environ.get(name)) for name in self.key_envs.get(vendor, []))
+        return any(name in os.environ for name in self.key_envs.get(vendor, []))
 
     def base_url(self, vendor: str) -> str:
         url = self.base_url_unchecked(vendor)
