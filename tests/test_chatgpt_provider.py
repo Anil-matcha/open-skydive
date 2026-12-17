@@ -42,7 +42,11 @@ def _ignore_real_codex_install(monkeypatch):
     /opt/homebrew/bin) out of the search, or a machine that has Codex
     installed finds it and tests that expect "not found" fail."""
     real = chatgpt._candidate_dirs
-    monkeypatch.setattr(chatgpt, "_candidate_dirs", lambda home: [d for d in real(home) if d.startswith(str(home))])
+    monkeypatch.setattr(
+        chatgpt,
+        "_candidate_dirs",
+        lambda home, env=None: [d for d in real(home, env) if d.startswith(str(home))],
+    )
 
 
 @pytest.fixture
