@@ -24,6 +24,7 @@ from openskydive.commands import (
     parse_line,
 )
 from openskydive.config import Config
+from openskydive.platforms import local_platform
 from openskydive.providers.fake import FakeProvider
 from openskydive.server import Hub
 
@@ -362,7 +363,8 @@ def test_a_client_without_draw_gets_only_v1_lines(monkeypatch):
             await until(ws, "task.updated", state="done")
             assert lines == ["circle 40 18 12", 'say "done"']
             prompt = planner.calls[0]["messages"][0].content
-            assert prompt == GUIDE_PROMPT_V1 or prompt.startswith(GUIDE_PROMPT_V1[:200])
+            expected = system_prompt(guide=True, draw=False, platform=local_platform())
+            assert prompt == expected or prompt.startswith(expected[:200])
 
     asyncio.run(run())
 
