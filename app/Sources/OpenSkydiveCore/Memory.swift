@@ -94,7 +94,7 @@ public final class MemoryStore {
         let name = app.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !name.isEmpty, name.unicodeScalars.count <= 120 else { throw MemoryError.invalidAppNote }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleaned = trimmed.isEmpty ? nil : Self.clean(trimmed, maxChars: maxAppNoteChars)?.prefixScalars(maxAppNoteChars)
+        let cleaned = trimmed.isEmpty ? nil : Self.clean(trimmed, maxChars: Self.maxAppNoteChars)?.prefixScalars(Self.maxAppNoteChars)
         if !trimmed.isEmpty && cleaned == nil { throw MemoryError.invalidAppNote }
         let before = contents
         contents.appNotes.removeAll { $0.app.caseInsensitiveCompare(name) == .orderedSame }

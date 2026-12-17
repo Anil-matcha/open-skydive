@@ -129,14 +129,14 @@ def test_recoverable_table_and_prompts():
         assert recoverable("no_target_app", mode) is None
     for error in ("stale_target", "open_failed", "", None, "deny"):
         assert recoverable(error, "background") is None
-    # App-client prompts include the app-launch command on every platform.
+    # The terminal runner has no open command; app clients add it on Windows/macOS.
     assert "cmd+space opens Spotlight" in system_prompt(platform="macos")
     app = system_prompt(platform="macos", app_client=True)
     assert "Spotlight (cmd+space)" in app and "cmd+tab switches apps" not in app
-    for platform in ("windows", "linux"):
-        app = system_prompt(platform=platform, app_client=True)
-        assert 'Use open "Name" to launch apps.' in app
-        assert app != system_prompt(platform=platform)
+    windows = system_prompt(platform="windows", app_client=True)
+    assert 'Use open "Name" to launch apps.' in windows
+    assert windows != system_prompt(platform="windows")
+    assert system_prompt(platform="linux", app_client=True) == system_prompt(platform="linux")
     assert system_prompt(platform="macos", app_client=True, guide=True) == system_prompt(platform="macos", guide=True)
 
 
