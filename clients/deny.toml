@@ -19,6 +19,8 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus 6; we pin zbus =5.13.2 until the move" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus 6; we pin zbus =5.13.2 until the move" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: folded into zbus 6; we pin zbus =5.13.2 until the move" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is an informational unmaintained notice from eframe's platform dependency; no safe upgrade is available in the pinned eframe dependency tree" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser is an informational unmaintained notice from egui's font stack; no patched version is available in the pinned eframe dependency tree" },
 ]
 
 [licenses]
@@ -31,6 +33,11 @@ allow = [
   "Unlicense",
   # Independent JPEG Group License, permissive (FSF free); jpeg-encoder, Linux client.
   "IJG",
+  "BSL-1.0",
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+  "Zlib",
+  "ISC",
 ]
 # r-efi is offered as MIT OR Apache-2.0 OR LGPL-2.1-or-later; we take MIT or Apache-2.0.
 
