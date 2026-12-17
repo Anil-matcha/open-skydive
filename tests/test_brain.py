@@ -9,6 +9,7 @@ from openskydive.decide.fake import FakeDecider
 from openskydive.providers.fake import FakeProvider
 from openskydive.safety.gate import SafetyGate
 from openskydive.safety.killswitch import KillSwitch
+from openskydive.telemetry import Telemetry, read_run
 from openskydive.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
@@ -423,3 +424,22 @@ def test_scrolling_that_changes_nothing_is_stuck():
     brain, provider, backend, _ = _live("scroll 640 400 0 500\n")
     result = asyncio.run(brain.run("find the pricing table"))
     assert result.status == "stuck" and result.turns == 3
+
+
+def test_run_log_keeps_system_prompt_and_actions_when_a_run_is_cancelled(tmp_path):
+    brain, _, _, _ = make("click 10 10\n" + "x" * 2000 + "\n", delay=0.01)
+    brain.telemetry = Telemetry(tmp_path, brain.clock)
+
+    async def go():
+        task = asyncio.create_task(brain.run("t"))
+        while not brain.timings:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(go())
+    brain.telemetry.close()
+    events = read_run(brain.telemetry.path)
+    assert next(e for e in events if e["type"] == "turn")["system"]
+    action = next(e for e in events if e["type"] == "action")
+    assert (action["command"], action["verdict"]) == ("click 10 10", "allow")

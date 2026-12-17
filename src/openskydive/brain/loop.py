@@ -527,6 +527,7 @@ class Brain:
             timing.extra["risk_ms"] = round(verdict.decision_ms or 0, 1)
             timing.extra["risk_backend"] = verdict.backend
         if verdict.action == "deny":
+            timing.extra["reason"] = verdict.reason
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)
             timing.dispatched_t = self.clock.now()
@@ -631,6 +632,9 @@ class Brain:
 
     def _finish_timing(self, timing: ActionTiming) -> None:
         self.timings.append(timing)
+        # Logged as it happens: the timing records are only written when a run ends normally.
+        outcome = {k: timing.extra[k] for k in ("verdict", "reason", "error") if k in timing.extra}
+        self._log("action", turn=timing.turn, index=timing.index, command=timing.command, **outcome)
 
     def _task_cmd(self, cmd: Command) -> None:
         op = cmd.args["op"]
@@ -762,6 +766,7 @@ class Brain:
             frame_seq=frame.seq,
             frame_t=frame.t,
             request_t=request_t,
+            system=prompt,
             context=logged,
             elements=len(table) if table else 0,
         )
