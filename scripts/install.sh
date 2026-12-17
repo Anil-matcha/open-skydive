@@ -60,9 +60,9 @@ if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c 'import sys; sys.exit(
 fi
 echo "    $("$VENV/bin/python" --version) at $VENV"
 if [ -n "$UV" ]; then
-  "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT"
+  "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT[local-stt]"
 else
-  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$ROOT"
+  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check -e "$ROOT[local-stt]"
 fi
 "$VENV/bin/python" -m openskydive.cli --version >/dev/null || fail "the brain did not import; see the pip output above"
 echo "    brain installed (pinned dependencies)"

@@ -131,7 +131,10 @@ def pinned(pyproject: Path, build: bool = False) -> dict[str, str]:
     import tomllib
 
     data = tomllib.loads(pyproject.read_text())
-    deps = data["build-system"]["requires"] if build else data["project"]["dependencies"]
+    deps = data["build-system"]["requires"] if build else [
+        *data["project"]["dependencies"],
+        *data["project"].get("optional-dependencies", {}).get("local-stt", []),
+    ]
     out = {}
     for d in deps:
         spec = d.split(";")[0].strip()

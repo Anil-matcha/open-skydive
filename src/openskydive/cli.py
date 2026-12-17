@@ -476,11 +476,17 @@ LOCAL_STT_START = (
 def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from .audio.stt import LOCAL_VENDOR, language_name, probe_local
+    from .audio.local_speech import is_local, problem
 
     vendor, _ = split_spec(cfg.stt)
     lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
     if vendor == "fake":
         return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
+    if is_local(cfg.stt):
+        why = problem(cfg.stt)
+        if why:
+            return f"{cfg.stt}, audio stays on this computer{lang} (not ready)", why
+        return f"{cfg.stt}, audio stays on this computer{lang} (model ready)", None
     if vendor != LOCAL_VENDOR:
         where = "sent to " + (cfg.base_url(vendor) or vendor)
         key = _key_vendor(cfg.stt)
@@ -1091,7 +1097,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe or deepseek:asr, or "
-        "whisper-local to keep the audio on this Mac (setup: the README section Voice that stays on your Mac)",
+        "whisper-local, parakeet:v3, canary:180m-flash, whisper:small or whisper:turbo for local transcription",
     )
     r.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     mode = r.add_mutually_exclusive_group()
@@ -1164,6 +1170,12 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
+    speech = sub.add_parser("speech-model", help="download, inspect or remove on-device speech models")
+    speech_sub = speech.add_subparsers(dest="speech_action", required=True)
+    speech_sub.add_parser("status", help="show whether speech models are installed")
+    for action in ("install", "remove"):
+        sp = speech_sub.add_parser(action)
+        sp.add_argument("model", nargs="?", default="parakeet:v3")
     from .update import add_parser as add_update_parser
 
     add_update_parser(sub)  # openskydive update check|download (design: src/openskydive/update.py)
@@ -1173,11 +1185,14 @@ def build_parser() -> argparse.ArgumentParser:
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
     notes = []
+    from .audio.local_speech import is_local
+
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = "local"
     if (
         not _vendor_has_key(cfg, cfg.stt)
+        and not is_local(cfg.stt)
         and _key_vendor(cfg.provider) == "deepseek"
         and _vendor_has_key(cfg, cfg.provider)
     ):
@@ -1207,7 +1222,15 @@ def serve_notes(cfg: Config) -> list[str]:
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     from .audio.stt import LOCAL_VENDOR, LocalURLError, language_name, loopback_url
 
-    if split_spec(cfg.stt)[0] == LOCAL_VENDOR:
+    if is_local(cfg.stt):
+        from .audio.local_speech import problem
+
+        why = problem(cfg.stt)
+        notes.append(
+            f"speech-to-text {cfg.stt} is not ready: {why}"
+            if why else f"speech-to-text {cfg.stt}: audio stays on this computer"
+        )
+    elif split_spec(cfg.stt)[0] == LOCAL_VENDOR:
         try:
             notes.append(
                 f"speech-to-text {cfg.stt} at {loopback_url(cfg.base_url_unchecked(LOCAL_VENDOR))}: "
@@ -1306,6 +1329,54 @@ def cmd_mcp(args):
     from .mcp import run
 
     run(args.http)
+
+
+def cmd_speech_model(args) -> int:
+    """Line-oriented interface used by Settings > Voice."""
+    from .audio import local_speech
+
+    action = args.speech_action
+    if action == "status":
+        if not local_speech.python_supported():
+            print("unavailable", flush=True)
+            return 0
+        if not local_speech.runtime_available():
+            print("needs-runtime", flush=True)
+            return 0
+        for spec in local_speech.MODELS:
+            print(f"{spec} {'ready' if local_speech.installed(spec) else 'missing'}", flush=True)
+        return 0
+
+    spec = args.model
+    if spec not in local_speech.MODELS:
+        print(f"error Unknown speech model: {spec}", flush=True)
+        return 2
+    if action == "remove":
+        try:
+            local_speech.remove(spec)
+        except local_speech.LocalSpeechError as exc:
+            print(f"error {exc}", flush=True)
+            return 1
+        print("missing", flush=True)
+        return 0
+    if not local_speech.python_supported():
+        print(f"error {local_speech.UNSUPPORTED}", flush=True)
+        return 1
+    if not local_speech.runtime_available():
+        print(f"error {local_speech.NO_RUNTIME}", flush=True)
+        return 1
+    import signal
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    print("progress 0", flush=True)
+    try:
+        local_speech.install(spec, progress=lambda value: print(f"progress {value:.4f}", flush=True))
+    except local_speech.LocalSpeechError as exc:
+        print(f"error {exc}", flush=True)
+        return 1
+    print("progress 1", flush=True)
+    print("ready", flush=True)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

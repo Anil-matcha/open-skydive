@@ -202,15 +202,16 @@ public enum BrainLaunch {
             .deletingLastPathComponent().path
     }
 
-    /// Voice settings for the brain the app starts. `local` keeps the audio on
-    /// this Mac: speech-to-text goes to a Whisper server on 127.0.0.1 (the
-    /// brain refuses any other host). `language` is an ISO 639-1 code, "" =
-    /// detect. Command and setting names stay English whatever it is.
+    /// Voice settings for the brain the app starts. `local` uses the loopback
+    /// Whisper server; `localModel` selects a checked on-device model. Both
+    /// keep audio on this Mac. `language` is ISO 639-1, "" = detect.
     public struct Voice: Equatable, Sendable {
         public var local: Bool
+        public var localModel: String
         public var language: String
-        public init(local: Bool = false, language: String = "") {
+        public init(local: Bool = false, localModel: String = "", language: String = "") {
             self.local = local
+            self.localModel = localModel
             self.language = language
         }
 
@@ -229,6 +230,7 @@ public enum BrainLaunch {
         public var serveArguments: [String] {
             var out: [String] = []
             if local { out += ["--stt", Self.localSTT] }
+            else if LocalSpeechModel.named(localModel) != nil { out += ["--stt", localModel] }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
                 out += ["--stt-language", language]
             }

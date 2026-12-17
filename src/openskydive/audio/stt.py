@@ -30,6 +30,7 @@ import httpx
 
 from ..config import Config, split_spec
 from ..providers._http import _safe_error_text, client
+from .local_speech import LocalTranscription, is_local
 
 LOCAL_VENDOR = "whisper-local"
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
@@ -350,9 +351,8 @@ class FakeSTT:
 
 
 def voice_stays_local(config: Config) -> bool:
-    """True when speech-to-text is the loopback Whisper server ("Voice stays
-    on this Mac"). Live mode, which streams the mic to its model, is refused then."""
-    return split_spec(config.stt)[0] == LOCAL_VENDOR
+    """True when transcription runs on this computer rather than a hosted API."""
+    return split_spec(config.stt)[0] == LOCAL_VENDOR or is_local(config.stt)
 
 
 def make_stt(spec: str, config: Config) -> STT:
@@ -360,6 +360,8 @@ def make_stt(spec: str, config: Config) -> STT:
     language = getattr(config, "stt_language", "")
     if vendor == "fake":
         return FakeSTT(model)
+    if is_local(spec):
+        return LocalTranscription(spec, language)
     if vendor == LOCAL_VENDOR:
         return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
     if vendor in {"openai", "groq", "openai-compatible"}:

@@ -63,6 +63,33 @@ In the app, hold the talk shortcut (Control+Space by default), speak, and releas
 
 A fourth, **Guide**, explains and points at things on screen and never acts.
 
+### Download and manage on-device speech models
+
+In the macOS app, open **Settings > Voice**. Download a model, select **Use** to make it the speech-to-text provider, or remove it there. For an installed Windows MSI, use the bundled command from PowerShell:
+
+```powershell
+openskydive-speech-model status
+openskydive-speech-model install parakeet:v3
+openskydive-speech-model remove parakeet:v3
+```
+
+For a Windows source install, run these from the project folder instead:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[local-stt]"
+.\.venv\Scripts\python.exe -m openskydive.cli speech-model status
+.\.venv\Scripts\python.exe -m openskydive.cli speech-model install parakeet:v3
+.\.venv\Scripts\python.exe -m openskydive.cli speech-model remove parakeet:v3
+```
+
+To select a downloaded model for Windows microphone input, run the packaged brain with `openskydive-run --live --voice --stt parakeet:v3` and pass your configured provider options. The launcher uses the bundled Python runtime and local speech engine.
+
+On macOS and Linux, use the `openskydive speech-model` command instead. The Windows native client is command-line based; model management is provided by the bundled command above.
+
+Available models are `parakeet:v3`, `canary:180m-flash`, `whisper:small` and `whisper:turbo`. Downloads range from about 250 MB to 1.1 GB. Files are saved under `~/.openskydive/models` on Windows and Linux, or `~/Library/Application Support/OpenSkydive/models` on macOS. Each file is checked against a pinned SHA-256 hash before it is accepted. After download, transcription runs locally and does not send audio to a speech provider.
+
+The on-device runtime requires Python 3.12 or 3.13. A source install needs the `local-stt` extra; the macOS DMG includes it. A source install can add it with `pip install -e ".[local-stt]"`. Cloud speech remains selected until you choose an installed local model in Settings.
+
 ## How it works
 
 1. A change-gated, downscaled stream of screenshots and your request go to the planner model.
