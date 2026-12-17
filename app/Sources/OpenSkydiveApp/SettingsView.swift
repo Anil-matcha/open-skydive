@@ -199,6 +199,7 @@ struct SettingsView: View {
 
     @State var keyDraft = KeychainDraft()
     @State var keyAccount = "OPENAI_API_KEY"
+    @StateObject var keyCheck = APIKeyCheck()
 
     var models: some View {
         Form {
@@ -209,22 +210,44 @@ struct SettingsView: View {
                 }
                 .onChange(of: keyAccount) { _, _ in
                     keyDraft = KeychainDraft()
+                    keyCheck.cancel()
                 }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
                     LabeledContent("Saved in Keychain") {
-                        Button("Replace") { keyDraft.beginReplacement() }
+                        Button("Replace") {
+                            keyCheck.cancel()
+                            keyDraft.beginReplacement()
+                        }
                     }
                 } else {
                     HStack {
                         SecureField("Paste the key", text: $keyDraft.value)
-                        Button("Save") {
-                            if keyDraft.save(using: { KeychainStore.save($0, account: keyAccount) }) {
-                                state.keySaved(account: keyAccount)
+                            .disabled(keyCheck.checking)
+                            .onChange(of: keyDraft.value) { _, _ in keyCheck.cancel() }
+                        Button(keyCheck.checking ? "Checking…" : "Check & Save") {
+                            guard let provider = BrainLaunch.providers.first(where: { $0.keyAccount == keyAccount }) else { return }
+                            let submitted = keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let account = keyAccount
+                            keyCheck.check(vendor: provider.name, account: account, key: submitted) { valid in
+                                guard valid, keyAccount == account,
+                                      keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines) == submitted else { return }
+                                if keyDraft.save(using: { KeychainStore.save($0, account: account) }) {
+                                    state.keySaved(account: account)
+                                    keyCheck.saved()
+                                }
                             }
-                        }.disabled(!keyDraft.canSave)
+                        }
+                        .disabled(!keyDraft.canSave || keyCheck.checking)
                     }
                 }
+                if let message = keyCheck.message {
+                    Text(message).font(T.callout)
+                        .foregroundStyle(keyCheck.verified ? P.landed : P.ink2)
+                        .textSelection(.enabled)
+                }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
+                Text("Check & Save contacts the selected provider to verify the key. It does not send a model prompt. The key is saved only after verification succeeds.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 Text("Keys stay in your login Keychain. OpenSkydive hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }

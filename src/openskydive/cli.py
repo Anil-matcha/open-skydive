@@ -1058,6 +1058,61 @@ def cmd_models(args) -> int:
     return 0
 
 
+# -------------------------------------------------------------------- key check
+def cmd_key_check(args) -> int:
+    """Check provider authentication without making a model request."""
+    import httpx
+
+    cfg = _config_from_args(args)
+    key = cfg.api_key(args.vendor)
+    if not key:
+        print("No API key was provided.", file=sys.stderr)
+        return 1
+    try:
+        base = cfg.base_url(args.vendor)
+    except ValueError as exc:
+        print(f"Could not check the key: {exc}", file=sys.stderr)
+        return 1
+
+    headers = {"accept": "application/json"}
+    if args.vendor == "anthropic":
+        url = f"{base}/models"
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+    elif args.vendor == "gemini":
+        url = f"{base}/models"
+        headers["x-goog-api-key"] = key
+    elif args.vendor == "openrouter":
+        url = f"{base}/key"
+        headers["authorization"] = f"Bearer {key}"
+    else:
+        url = f"{base}/models"
+        headers["authorization"] = f"Bearer {key}"
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0), trust_env=False,
+                          follow_redirects=False) as client:
+            response = client.get(url, headers=headers)
+    except httpx.TimeoutException:
+        print("The provider did not respond in time. Check your connection and try again.", file=sys.stderr)
+        return 1
+    except httpx.HTTPError as exc:
+        print(f"Could not reach the provider ({type(exc).__name__}). Check your connection and try again.",
+              file=sys.stderr)
+        return 1
+
+    if response.status_code in (401, 403):
+        print("The provider rejected this API key. Check that it is correct and enabled.", file=sys.stderr)
+        return 1
+    if response.status_code == 429:
+        print("The provider is rate limiting key checks. Wait a moment and try again.", file=sys.stderr)
+        return 1
+    if not response.is_success:
+        print(f"The provider could not validate this key (HTTP {response.status_code}).", file=sys.stderr)
+        return 1
+    print("API key verified.")
+    return 0
+
+
 # ------------------------------------------------------------------------ main
 STT_LANGUAGE_HELP = (
     "spoken language as an ISO 639-1 code (es, fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) "
@@ -1130,6 +1185,12 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")
     m.add_argument("--refresh", action="store_true", help="fetch now instead of using the cache (24 h)")
     m.set_defaults(func=cmd_models)
+
+    key_check = sub.add_parser("key-check", help="check an API key without sending a model prompt")
+    common(key_check)
+    key_check.add_argument("--vendor", required=True,
+                           choices=["openai", "anthropic", "gemini", "openrouter", "deepseek"])
+    key_check.set_defaults(func=cmd_key_check)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")

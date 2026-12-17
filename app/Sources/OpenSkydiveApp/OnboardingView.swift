@@ -17,6 +17,7 @@ struct OnboardingView: View {
     @StateObject var mic = MicrophonePermission()
     @State var flow: OnboardingFlow
     @State var keyDraft = KeychainDraft()
+    @StateObject var keyCheck = APIKeyCheck()
     @State var apps: [String] = []
     @State var guide: GuidePhase
     @State var guideTask: Task<Void, Never>?
@@ -334,7 +335,10 @@ struct OnboardingView: View {
     func pick(_ name: String) {
         let before = state.provider
         state.chooseModel(name)  // restarts a running brain (Run onboarding again)
-        if state.provider != before { keyDraft = KeychainDraft() }
+        if state.provider != before {
+            keyDraft = KeychainDraft()
+            keyCheck.cancel()
+        }
     }
 
     var otherName: String { kind == .other ? state.provider : "OpenRouter" }
@@ -427,7 +431,10 @@ struct OnboardingView: View {
             HStack(spacing: 10) {
                 if hasKey && !keyDraft.replacing {
                     OBStatusTag(on: true, onText: "Key saved in Keychain")
-                    Button("Replace") { keyDraft.beginReplacement() }.buttonStyle(OBTextButton(accent: true))
+                    Button("Replace") {
+                        keyCheck.cancel()
+                        keyDraft.beginReplacement()
+                    }.buttonStyle(OBTextButton(accent: true))
                         .obControl("Replace key", hint: "Paste a new \(chosen.name) key")
                 } else {
                     Group {
@@ -436,18 +443,27 @@ struct OnboardingView: View {
                         } else {
                             SecureField("Paste your \(chosen.name) key", text: $keyDraft.value)
                                 .textFieldStyle(.roundedBorder).font(.body)
+                                .disabled(keyCheck.checking)
+                                .onChange(of: keyDraft.value) { _, _ in keyCheck.cancel() }
                                 .onSubmit(saveKey)
                         }
                     }
-                    .obControl("\(chosen.name) API key", hint: "Saved to the login Keychain, never to a file. Return saves it.")
-                    Button("Save key", action: saveKey).buttonStyle(OBSecondaryButton()).disabled(!keyDraft.canSave)
-                        .obControl("Save key", hint: "Saves the key to the login Keychain")
+                    .obControl("\(chosen.name) API key", hint: "Checked with the provider before it is saved to the login Keychain")
+                    Button(keyCheck.checking ? "Checking…" : "Check & Save key", action: saveKey)
+                        .buttonStyle(OBSecondaryButton()).disabled(!keyDraft.canSave || keyCheck.checking)
+                        .obControl("Check and save key", hint: "Checks the provider key, then saves it to the login Keychain")
                 }
+            }
+            if let message = keyCheck.message {
+                Text(message).font(.callout).foregroundStyle(keyCheck.verified ? OB.action : OB.ink2)
+                    .textSelection(.enabled)
             }
             if keyDraft.saveFailed {
                 Label("Could not save to Keychain. Try again.", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(OB.ink)
             }
+            Text("The check contacts \(chosen.name) without sending a model prompt. The key is saved only after verification succeeds.")
+                .font(.callout).foregroundStyle(OB.ink2)
             Text("Get one at \(chosen.keyHint). Kept as \(account) in your login Keychain.")
                 .font(.callout).foregroundStyle(OB.ink2)
         }
@@ -471,8 +487,15 @@ struct OnboardingView: View {
 
     func saveKey() {
         guard let account = chosen.keyAccount else { return }
-        if keyDraft.save(using: { KeychainStore.save($0, account: account) }) {
-            state.keySaved(account: account)
+        let submitted = keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let providerName = chosen.name
+        keyCheck.check(vendor: providerName, account: account, key: submitted) { valid in
+            guard valid, chosen.name == providerName, chosen.keyAccount == account,
+                  keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines) == submitted else { return }
+            if keyDraft.save(using: { KeychainStore.save($0, account: account) }) {
+                state.keySaved(account: account)
+                keyCheck.saved()
+            }
         }
     }
 
