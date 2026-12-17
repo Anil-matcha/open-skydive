@@ -432,7 +432,7 @@ def leak_needles(root: Path = ROOT, home: str | None = None) -> list[bytes]:
 
 def is_third_party(rel: Path) -> bool:
     """A file of a third-party wheel in the bundled brain's site-packages.
-    Upstream builds embed their own CI paths (on GitHub runners, /Users/runner,
+    Upstream builds embed their own CI paths (in runner home directories,
     which is also this runner's home), so those files are not ours to check;
     OpenSkydive's own package and metadata still are."""
     parts = rel.parts

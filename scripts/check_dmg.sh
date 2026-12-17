@@ -43,7 +43,7 @@ fi
 echo "== no build paths inside the app (the build root and the home folder)"
 [ -n "${HOME:-}" ] || fail "HOME is not set"
 HOME_P="$(cd "$HOME" && pwd -P)"
-# Ours only: upstream wheels built on CI embed their own runner paths (/Users/runner,
+# Ours only: upstream wheels built on CI embed their own runner home paths,
 # which is also this runner'"'"'s home), so third-party site-packages are not scanned.
 LEAKS="$(find "$APP" -type f \( ! -path '*/site-packages/*' -o -path '*/site-packages/openskydive/*' -o -path '*/site-packages/openskydive-*/*' \) -print0 \
   | xargs -0 grep -l -a -F -e "$ROOT" -e "$HOME" -e "$HOME_P" 2>/dev/null | head -5 || true)"
