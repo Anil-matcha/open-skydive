@@ -186,15 +186,11 @@ impl DesktopApp {
                     return;
                 }
             };
-            let stdout = child.stdout.take();
-            let stderr = child.stderr.take();
-            for stream in [stdout, stderr].into_iter().flatten() {
-                let tx = tx.clone();
-                thread::spawn(move || {
-                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                        let _ = tx.send(line);
-                    }
-                });
+            if let Some(stdout) = child.stdout.take() {
+                forward_lines(stdout, tx.clone());
+            }
+            if let Some(stderr) = child.stderr.take() {
+                forward_lines(stderr, tx.clone());
             }
 
             loop {
@@ -259,6 +255,14 @@ impl DesktopApp {
             }
         }
     }
+}
+
+fn forward_lines<R: std::io::Read + Send + 'static>(stream: R, tx: Sender<String>) {
+    thread::spawn(move || {
+        for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let _ = tx.send(line);
+        }
+    });
 }
 
 impl eframe::App for DesktopApp {

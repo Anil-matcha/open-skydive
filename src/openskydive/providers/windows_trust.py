@@ -177,9 +177,7 @@ def _safe_acl(path: Path) -> bool:
             if not dacl.value:
                 return False
             info = _AclSizeInformation()
-            if not advapi32.GetAclInformation(
-                dacl, ctypes.byref(info), ctypes.sizeof(info), _ACL_SIZE_INFORMATION
-            ):
+            if not advapi32.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), _ACL_SIZE_INFORMATION):
                 raise ctypes.WinError(ctypes.get_last_error())
             for index in range(info.ace_count):
                 ace = ctypes.c_void_p()

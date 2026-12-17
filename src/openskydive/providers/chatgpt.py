@@ -182,9 +182,7 @@ def ownership_issue() -> str | None:
             pass
         return "OpenSkydive could not verify Windows ACL ownership needed to trust the Codex CLI."
     if not hasattr(os, "getuid"):
-        return (
-            "OpenSkydive could not verify file ownership needed to trust the Codex CLI. Choose another provider."
-        )
+        return "OpenSkydive could not verify file ownership needed to trust the Codex CLI. Choose another provider."
     return None
 
 

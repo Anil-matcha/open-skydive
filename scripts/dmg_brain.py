@@ -131,10 +131,14 @@ def pinned(pyproject: Path, build: bool = False) -> dict[str, str]:
     import tomllib
 
     data = tomllib.loads(pyproject.read_text())
-    deps = data["build-system"]["requires"] if build else [
-        *data["project"]["dependencies"],
-        *data["project"].get("optional-dependencies", {}).get("local-stt", []),
-    ]
+    deps = (
+        data["build-system"]["requires"]
+        if build
+        else [
+            *data["project"]["dependencies"],
+            *data["project"].get("optional-dependencies", {}).get("local-stt", []),
+        ]
+    )
     out = {}
     for d in deps:
         spec = d.split(";")[0].strip()
@@ -546,7 +550,10 @@ def plan(env: dict[str, str]) -> dict:
     """
     identity = env.get("OPENSKYDIVE_SIGN_ID", "").strip()
     profile = env.get("OPENSKYDIVE_NOTARY_PROFILE", "").strip()
-    key = [env.get(k, "").strip() for k in ("OPENSKYDIVE_NOTARY_KEY", "OPENSKYDIVE_NOTARY_KEY_ID", "OPENSKYDIVE_NOTARY_ISSUER")]
+    key = [
+        env.get(k, "").strip()
+        for k in ("OPENSKYDIVE_NOTARY_KEY", "OPENSKYDIVE_NOTARY_KEY_ID", "OPENSKYDIVE_NOTARY_ISSUER")
+    ]
     notary: list[str] = []
     missing: list[str] = []
     if profile:
@@ -557,7 +564,9 @@ def plan(env: dict[str, str]) -> dict:
         names = ("OPENSKYDIVE_NOTARY_KEY", "OPENSKYDIVE_NOTARY_KEY_ID", "OPENSKYDIVE_NOTARY_ISSUER")
         missing = [n for n, v in zip(names, key) if not v]
     else:
-        missing = ["OPENSKYDIVE_NOTARY_PROFILE (or OPENSKYDIVE_NOTARY_KEY, OPENSKYDIVE_NOTARY_KEY_ID, OPENSKYDIVE_NOTARY_ISSUER)"]
+        missing = [
+            "OPENSKYDIVE_NOTARY_PROFILE (or OPENSKYDIVE_NOTARY_KEY, OPENSKYDIVE_NOTARY_KEY_ID, OPENSKYDIVE_NOTARY_ISSUER)"
+        ]
     if not identity:
         return {
             "mode": "adhoc",

@@ -345,7 +345,11 @@ PERM_PANES = {
         "Screen & System Audio Recording",
         "OpenSkydive cannot see the screen, so the model gets no frames.",
     ),
-    "Accessibility": ("Privacy_Accessibility", "Accessibility", "OpenSkydive cannot press buttons or type in live mode."),
+    "Accessibility": (
+        "Privacy_Accessibility",
+        "Accessibility",
+        "OpenSkydive cannot press buttons or type in live mode.",
+    ),
     "Input Monitoring": (
         "Privacy_ListenEvent",
         "Input Monitoring",
@@ -773,8 +777,13 @@ async def _run_async(args, cfg: Config) -> int:
         # Each task gets a fresh first frame. No continuous screen capture
         # during local transcription, app launches or idle microphone time.
         capture = Capturer(
-            make_backend(args.capture_backend, cfg.exclude_bundle_ids), display, clock, ring,
-            fps=cfg.fps, max_edge=cfg.max_edge, jpeg_quality=cfg.jpeg_quality,
+            make_backend(args.capture_backend, cfg.exclude_bundle_ids),
+            display,
+            clock,
+            ring,
+            fps=cfg.fps,
+            max_edge=cfg.max_edge,
+            jpeg_quality=cfg.jpeg_quality,
             gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
         ).start()
         try:
@@ -1150,15 +1159,16 @@ def cmd_key_check(args) -> int:
         headers["authorization"] = f"Bearer {key}"
 
     try:
-        with httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0), trust_env=False,
-                          follow_redirects=False) as client:
+        with httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0), trust_env=False, follow_redirects=False) as client:
             response = client.get(url, headers=headers)
     except httpx.TimeoutException:
         print("The provider did not respond in time. Check your connection and try again.", file=sys.stderr)
         return 1
     except httpx.HTTPError as exc:
-        print(f"Could not reach the provider ({type(exc).__name__}). Check your connection and try again.",
-              file=sys.stderr)
+        print(
+            f"Could not reach the provider ({type(exc).__name__}). Check your connection and try again.",
+            file=sys.stderr,
+        )
         return 1
 
     if response.status_code in (401, 403):
@@ -1255,8 +1265,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     key_check = sub.add_parser("key-check", help="check an API key without sending a model prompt")
     common(key_check)
-    key_check.add_argument("--vendor", required=True,
-                           choices=["openai", "anthropic", "gemini", "openrouter", "deepseek"])
+    key_check.add_argument(
+        "--vendor", required=True, choices=["openai", "anthropic", "gemini", "openrouter", "deepseek"]
+    )
     key_check.set_defaults(func=cmd_key_check)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
@@ -1356,7 +1367,8 @@ def serve_notes(cfg: Config) -> list[str]:
         why = problem(cfg.stt)
         notes.append(
             f"speech-to-text {cfg.stt} is not ready: {why}"
-            if why else f"speech-to-text {cfg.stt}: audio stays on this computer"
+            if why
+            else f"speech-to-text {cfg.stt}: audio stays on this computer"
         )
     elif split_spec(cfg.stt)[0] == LOCAL_VENDOR:
         try:

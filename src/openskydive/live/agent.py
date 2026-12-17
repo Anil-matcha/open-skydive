@@ -587,7 +587,10 @@ class LiveAgent:
 
     async def tool_check(self, question: str = "") -> dict:
         if getattr(self.decider, "text_only", False):
-            return {"ok": False, "error": "This decision model cannot inspect the screen; choose a vision-capable decision model for Live checks."}
+            return {
+                "ok": False,
+                "error": "This decision model cannot inspect the screen; choose a vision-capable decision model for Live checks.",
+            }
         if self.last_act_t is not None:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)

@@ -217,7 +217,8 @@ class SafetyGate:
         if self.decider is not None:
             try:
                 answers = await asyncio.wait_for(
-                    self.decider.decide([question], text=text, images=[] if text_only else images), timeout=self.timeout_s
+                    self.decider.decide([question], text=text, images=[] if text_only else images),
+                    timeout=self.timeout_s,
                 )
                 backend = getattr(self.decider, "name", "decider")
             except Exception as exc:

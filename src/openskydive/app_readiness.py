@@ -103,7 +103,11 @@ def report(status: dict | None) -> tuple[list[str], list[str]]:
     shortcut = status.get("talk_shortcut_registered")
     lines = [f"OpenSkydive.app readiness (checked {_age(status['checked_at'])}, version {status['app_version']}):"]
     lines.append(f"  {'Screen Recording':<20} {'ok' if screen_ok else 'MISSING'}")
-    frame_label = "recent frame received" if frame_recent else ("not observed yet" if status["brain"] != "connected" else "MISSING")
+    frame_label = (
+        "recent frame received"
+        if frame_recent
+        else ("not observed yet" if status["brain"] != "connected" else "MISSING")
+    )
     lines.append(f"  {'Capture stream':<20} {frame_label}")
     lines.append(f"  {'Accessibility':<20} {'ok' if status['accessibility'] else 'MISSING'}")
     lines.append(f"  {'Microphone':<20} {status['microphone']}")
@@ -117,11 +121,17 @@ def report(status: dict | None) -> tuple[list[str], list[str]]:
 
     fixes = []
     if not screen_ok:
-        fixes.append("Open System Settings > Privacy & Security > Screen Recording, allow OpenSkydive.app, then quit and reopen the app.")
+        fixes.append(
+            "Open System Settings > Privacy & Security > Screen Recording, allow OpenSkydive.app, then quit and reopen the app."
+        )
     if status["brain"] == "connected" and not frame_recent:
-        fixes.append("OpenSkydive.app is connected but no recent screen frame was recorded. Check Screen Recording access, then refresh Readiness or reconnect.")
+        fixes.append(
+            "OpenSkydive.app is connected but no recent screen frame was recorded. Check Screen Recording access, then refresh Readiness or reconnect."
+        )
     if not status["accessibility"]:
-        fixes.append("Open System Settings > Privacy & Security > Accessibility, allow OpenSkydive.app, then quit and reopen the app.")
+        fixes.append(
+            "Open System Settings > Privacy & Security > Accessibility, allow OpenSkydive.app, then quit and reopen the app."
+        )
     if status["microphone"] == "denied":
         fixes.append("Allow microphone access for OpenSkydive.app in System Settings, or use typed requests.")
     if status["microphone"] == "restricted":

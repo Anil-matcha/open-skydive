@@ -41,9 +41,28 @@ INSTALL_HINT = (
 # Nothing the model could use to act on the machine.
 LOCKDOWN_ARGS = ["--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
 _ENV_NAMES = {
-    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE", "TZ", "TMPDIR",
-    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-    "http_proxy", "https_proxy", "no_proxy", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR",
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TERM",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "CLAUDE_CONFIG_DIR",
     "__CF_USER_TEXT_ENCODING",
 }
 _API_KEY_PREFIXES = ("ANTHROPIC_", "OPENAI_", "GEMINI_")
@@ -75,15 +94,26 @@ def user_message_line(text: str, images: Sequence[Frame]) -> str:
     content: list[dict] = [{"type": "text", "text": text}]
     for f in images:
         content.append(
-            {"type": "image", "source": {"type": "base64", "media_type": f.mime,
-                                          "data": base64.b64encode(f.jpeg).decode("ascii")}}
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": f.mime, "data": base64.b64encode(f.jpeg).decode("ascii")},
+            }
         )
     return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False)
 
 
 def build_argv(claude: str, model: str, system: str) -> list[str]:
-    argv = [claude, "-p", "--verbose", "--include-partial-messages",
-            "--input-format", "stream-json", "--output-format", "stream-json", *LOCKDOWN_ARGS]
+    argv = [
+        claude,
+        "-p",
+        "--verbose",
+        "--include-partial-messages",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        *LOCKDOWN_ARGS,
+    ]
     if model and model != "default":
         argv += ["--model", model]
     if system:
@@ -130,8 +160,12 @@ class ClaudeCodeProvider:
         with tempfile.TemporaryDirectory(prefix="openskydive-claude-") as cwd:
             proc = await asyncio.create_subprocess_exec(
                 *build_argv(claude, self.model, system),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=cwd, env=child_env(), limit=16 * 1024 * 1024,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=cwd,
+                env=child_env(),
+                limit=16 * 1024 * 1024,
             )
             assert proc.stdin and proc.stdout and proc.stderr
             proc.stdin.write((user_message_line(text, images) + "\n").encode())

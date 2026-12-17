@@ -70,8 +70,9 @@ def _load(path: Path) -> dict[str, Any]:
     if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("runs"), list):
         return {"version": 1, "runs": []}
     rows = [
-        row for row in body["runs"]
-        if isinstance(row, dict) and _model(f'{row.get("vendor", "")}:{row.get("model", "")}')
+        row
+        for row in body["runs"]
+        if isinstance(row, dict) and _model(f"{row.get('vendor', '')}:{row.get('model', '')}")
     ]
     return {"version": 1, "runs": rows[-MAX_RUNS:]}
 

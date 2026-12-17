@@ -35,9 +35,13 @@ class FastEnglish:
     @staticmethod
     def _recognize(model, samples, beam):
         segments, _ = model.transcribe(
-            samples, language="en", beam_size=beam, temperature=0.0,
+            samples,
+            language="en",
+            beam_size=beam,
+            temperature=0.0,
             initial_prompt=_PROMPT if beam == 1 else None,
-            condition_on_previous_text=False, without_timestamps=True,
+            condition_on_previous_text=False,
+            without_timestamps=True,
         )
         parts = list(segments)
         if not parts or any(s.no_speech_prob >= 0.65 for s in parts):

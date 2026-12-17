@@ -27,7 +27,10 @@ def test_user_message_has_image_block():
 
 
 def test_delta_text():
-    ev = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "click 1 2\n"}}}
+    ev = {
+        "type": "stream_event",
+        "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "click 1 2\n"}},
+    }
     assert cc.delta_text(ev) == "click 1 2\n"
     assert cc.delta_text({"type": "assistant"}) == ""
 
