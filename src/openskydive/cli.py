@@ -626,6 +626,9 @@ def cmd_doctor(args) -> int:
     print(f"Voice (speech-to-text): {voice_line}")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print(f"ChatGPT plan: {plan_line}")
+    # This only controls which generic setup advice is shown; key contents and
+    # environment variable names are never included in the advice.
+    # codeql[py/clear-text-logging-sensitive-data]
     keys = {vendor for vendor in KEY_ENV_FOR if cfg.has_api_key(vendor)}
     up = _local_up(local)
     if "signed in with ChatGPT" in plan_line:
