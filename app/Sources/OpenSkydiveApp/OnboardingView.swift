@@ -23,6 +23,7 @@ struct OnboardingView: View {
     @State var guideTask: Task<Void, Never>?
     @State var launchAtLogin = false
     @State var launchNote: String?
+    @State var welcomePreview = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) var scheme
     @Environment(\.onboardingStatic) var isStatic
@@ -142,7 +143,12 @@ struct OnboardingView: View {
     var welcome: some View {
         ZStack {
             OB.sky(scheme)
-            WelcomeArt(reduceMotion: reduceMotion || isStatic).accessibilityHidden(true)
+            if welcomePreview {
+                PracticeStage(phase: guide).accessibilityHidden(true)
+                    .offset(y: -120)
+            } else {
+                WelcomeArt(reduceMotion: reduceMotion || isStatic).accessibilityHidden(true)
+            }
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 Text("OpenSkydive")
@@ -150,19 +156,44 @@ struct OnboardingView: View {
                     .foregroundStyle(OB.heroInk)
                     .obLabel("OpenSkydive")
                     .accessibilityAddTraits(.isHeader)
-                Text("Say what you want done.\nOpenSkydive sees your screen and does it.")
+                Text(welcomePreview
+                     ? "A scripted preview, on a practice screen.\nNo permissions, capture, model or network."
+                     : "Say what you want done.\nOpenSkydive sees your screen and does it.")
                     .font(.system(size: subtitleSize * 1.35, weight: .medium))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(OB.heroInk)
                     .padding(.top, 10)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(primaryTitle) { primary() }
-                    .buttonStyle(OBPrimaryButton())
-                    .keyboardShortcut(.defaultAction)
-                    .obControl(primaryTitle, hint: "Starts setup: six short steps. Return also does this.")
-                    .padding(.top, 28)
+                if welcomePreview {
+                    Text("Preview: \(guide.caption)")
+                        .font(.system(.callout, weight: .medium)).foregroundStyle(OB.heroInk)
+                        .obLabel("Preview: \(guide.caption)")
+                        .padding(.top, 14)
+                    HStack(spacing: 18) {
+                        Button(guide == .done ? "Play again" : "Run preview") { runGuide(speakWhenDone: false) }
+                            .buttonStyle(OBPrimaryButton())
+                            .disabled(guide.running)
+                            .obControl(guide == .done ? "Play preview again" : "Run no-permission preview",
+                                       hint: "Plays a scripted practice on a built-in screen. No permission, capture, model or network is used.")
+                        Button("Back to welcome", action: closeWelcomePreview)
+                            .buttonStyle(OBTextButton())
+                            .obControl("Back to welcome", hint: "Returns to setup without changing settings or asking for permissions")
+                    }
+                    .padding(.top, 18)
+                } else {
+                    Button(primaryTitle) { primary() }
+                        .buttonStyle(OBPrimaryButton())
+                        .keyboardShortcut(.defaultAction)
+                        .obControl(primaryTitle, hint: "Starts setup: six short steps. Return also does this.")
+                        .padding(.top, 28)
+                    Button("Preview without permissions", action: showWelcomePreview)
+                        .buttonStyle(OBTextButton(accent: true))
+                        .obControl("Preview without permissions",
+                                   hint: "Shows a scripted practice on a built-in screen. No permissions, screen capture, model or network.")
+                        .padding(.top, 6)
+                }
                 Spacer(minLength: 0)
-                Text("Six short steps. Change anything later in Settings.")
+                Text(welcomePreview ? "This practice stays inside the preview window." : "Six short steps. Change anything later in Settings.")
                     .font(.system(.callout, weight: .medium)).foregroundStyle(OB.heroInk)
                     .padding(.bottom, 26)
             }
@@ -805,7 +836,20 @@ struct OnboardingView: View {
         }
     }
 
-    func runGuide() {
+    func showWelcomePreview() {
+        guideTask?.cancel()
+        guide = .idle
+        welcomePreview = true
+        runGuide(speakWhenDone: false)
+    }
+
+    func closeWelcomePreview() {
+        guideTask?.cancel()
+        guide = .idle
+        welcomePreview = false
+    }
+
+    func runGuide(speakWhenDone: Bool = true) {
         guideTask?.cancel()
         guideTask = Task { @MainActor in
             for phase in GuidePhase.script {
@@ -813,7 +857,7 @@ struct OnboardingView: View {
                 AccessibilityNotification.Announcement(phase.caption).post()
                 do { try await Task.sleep(for: .milliseconds(reduceMotion ? 700 : 1100)) } catch { return }
             }
-            if state.voiceOn { state.playTestReply("Found one result: Jev Lindqvist.") }
+            if speakWhenDone, state.voiceOn { state.playTestReply("Found one result: Jev Lindqvist.") }
         }
     }
 
