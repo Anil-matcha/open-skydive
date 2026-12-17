@@ -157,6 +157,20 @@ struct SettingsView: View {
             if let note = state.brainNote {
                 Text(note).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
             }
+            if let recommendation = ModelBenchmarks.best(), let name = recommendation.appProviderName {
+                LabeledContent("Best benchmarked model") {
+                    Button("Use \(recommendation.vendor):\(recommendation.model)") {
+                        state.provider = name
+                        state.model = recommendation.model
+                        state.brainSettingsChanged()
+                    }
+                }
+                Text("\(recommendation.resultLine). Ranked by task success first, then latency and cost.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            } else {
+                Text("Run `openskydive bench live --modes planner --planner vendor:model --runs 3` once per model. The fixture task and its screenshots go to that model; results stay on this Mac.")
+                    .font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
+            }
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")
@@ -168,7 +182,7 @@ struct SettingsView: View {
                 HStack {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
                         state.provider = name
-                        state.model = BrainLaunch.provider(named: name).defaultModel
+                        state.model = state.defaultModel(for: name)
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }

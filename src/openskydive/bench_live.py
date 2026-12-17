@@ -563,10 +563,34 @@ async def bench_live(args, cfg: Config) -> int:
     print()
     print(table(results))
     out = out_dir / "results.json"
-    out.write_text(json.dumps([asdict(r) for r in results], indent=1), encoding="utf-8")
+    result_rows = []
+    for result in results:
+        row = asdict(result)
+        row["planner_spec"] = args.planner
+        row["live_provider"] = args.live_provider
+        result_rows.append(row)
+    out.write_text(json.dumps(result_rows, indent=1), encoding="utf-8")
     print(f"\nraw results: {out}")
     if args.json:
         shutil.copy(out, args.json)
+    planner_results = [result for result in results if result.mode == "planner"]
+    if planner_results:
+        from .model_benchmarks import record
+
+        try:
+            recommendation = record(Path.home() / ".openskydive", args.planner, planner_results)
+        except OSError as exc:
+            print(f"Could not save planner benchmark results for the app: {type(exc).__name__}")
+        else:
+            if recommendation:
+                print(
+                    f"\nBest planner model so far: {recommendation['vendor']}:{recommendation['model']} "
+                    f"({recommendation['successful_runs']}/{recommendation['total_runs']} passed, "
+                    f"median {_fmt(recommendation['median_latency_ms'])} ms, "
+                    f"${_fmt(recommendation['median_cost_usd'], 4)} per task)"
+                )
+            else:
+                print("\nSaved planner results locally. Run at least 3 planner trials per model to choose a default.")
     if tripped:
         print(f"\nFRAME GUARD TRIPPED: {tripped}. The bench stopped; nothing after that frame reached a model.")
         return 3

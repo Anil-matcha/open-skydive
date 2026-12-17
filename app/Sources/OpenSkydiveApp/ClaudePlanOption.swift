@@ -19,7 +19,7 @@ extension AppState {
             let before = defaults.string(forKey: "providerBeforeClaude")
             provider = ModelChoice.providerAfterChatGPTOff(previous: before)
             model = (provider == before ? defaults.string(forKey: "modelBeforeClaude") : nil)
-                ?? BrainLaunch.provider(named: provider).defaultModel
+                ?? defaultModel(for: provider)
         }
         brainSettingsChanged()
     }

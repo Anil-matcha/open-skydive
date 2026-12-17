@@ -325,7 +325,7 @@ struct OnboardingView: View {
     /// Who receives data with this provider, from the same rule as the
     /// disclosure (Live off, as it is during setup).
     func dataLine(_ provider: String) -> String {
-        let model = provider == state.provider ? state.model : BrainLaunch.provider(named: provider).defaultModel
+        let model = provider == state.provider ? state.model : state.defaultModel(for: provider)
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
                                       localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
@@ -383,6 +383,10 @@ struct OnboardingView: View {
 
     @ViewBuilder var modelDetail: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let benchmark = ModelBenchmarks.best(), benchmark.vendor == chosen.vendor, benchmark.model == state.model {
+                Text("Best benchmark result on this Mac · \(benchmark.resultLine)")
+                    .font(.callout).foregroundStyle(OB.action)
+            }
             switch kind {
             case .chatgpt:
                 HStack(spacing: 10) {

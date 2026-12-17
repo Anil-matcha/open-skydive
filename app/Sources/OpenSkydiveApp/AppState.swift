@@ -344,8 +344,15 @@ final class AppState: ObservableObject {
         }
         mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
         brainURL = d.string(forKey: "brainURL") ?? OpenSkydive.defaultBrainURL
-        provider = d.string(forKey: "provider") ?? "OpenAI"
-        model = d.string(forKey: "model") ?? "gpt-6-luna"
+        let benchmarkDefault = d === UserDefaults.standard ? ModelBenchmarks.best() : nil
+        let initialProvider = d.string(forKey: "provider") ?? benchmarkDefault?.appProviderName ?? "OpenAI"
+        provider = initialProvider
+        let providerBenchmark = d === UserDefaults.standard
+            ? ModelBenchmarks.recommendation(for: BrainLaunch.provider(named: initialProvider).vendor)?.model
+            : nil
+        model = d.string(forKey: "model")
+            ?? providerBenchmark
+            ?? BrainLaunch.provider(named: initialProvider).defaultModel
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
@@ -622,9 +629,15 @@ final class AppState: ObservableObject {
             useDemoModel()
         } else {
             provider = name
-            model = BrainLaunch.provider(named: name).defaultModel
+            model = defaultModel(for: name)
         }
         applyBrainSettings()
+    }
+
+    /// Best local planner benchmark for this provider, or its built-in fallback.
+    func defaultModel(for name: String) -> String {
+        let benchmark = defaults === UserDefaults.standard ? ModelBenchmarks.defaultModel(for: name) : nil
+        return benchmark ?? BrainLaunch.provider(named: name).defaultModel
     }
 
     func failPending(_ why: String) {

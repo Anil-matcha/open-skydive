@@ -20,7 +20,7 @@ extension AppState {
             let before = defaults.string(forKey: "providerBeforeChatGPT")
             provider = ModelChoice.providerAfterChatGPTOff(previous: before)
             model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
-                ?? BrainLaunch.provider(named: provider).defaultModel
+                ?? defaultModel(for: provider)
         }
         brainSettingsChanged()
     }
@@ -44,7 +44,7 @@ extension AppState {
             setUseClaudePlan(true)
         } else {
             provider = name
-            model = BrainLaunch.provider(named: name).defaultModel
+            model = defaultModel(for: name)
             brainSettingsChanged()
         }
         if session == nil { connect() }
@@ -57,7 +57,7 @@ extension AppState {
         AppState.keyPresence.clear()
         if let name = ModelChoice.providerAfterSavingKey(current: provider, account: account) {
             provider = name
-            model = BrainLaunch.provider(named: name).defaultModel
+            model = defaultModel(for: name)
         }
         brainSettingsChanged()
     }
