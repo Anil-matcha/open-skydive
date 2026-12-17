@@ -255,12 +255,7 @@ def test_login_status_runs_only_the_cli(codex):
 def test_doctor_reports_presence_and_sign_in_without_tokens(codex, monkeypatch):
     cfg = Config(provider="chatgpt:", codex_bin=codex.exe)
     line, fix = chatgpt_plan_check(cfg)
-    assert (
-        "signed in with ChatGPT" in line
-        and "Codex CLI found" in line
-        and codex.exe not in line
-        and fix is None
-    )
+    assert "signed in with ChatGPT" in line and "Codex CLI found" in line and codex.exe not in line and fix is None
     codex.mode("api-key")
     line, _ = chatgpt_plan_check(cfg)
     assert "API key" in line and "sk-" not in line and "1234" not in line  # the CLI's masked key is never echoed
