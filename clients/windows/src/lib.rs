@@ -20,6 +20,7 @@
 //! The `win` module only calls the Windows APIs and is compiled on Windows
 //! (checked from a Mac with `make check-windows`).
 
+pub mod app_notes;
 pub mod background;
 pub mod frame;
 pub mod hooks;
@@ -37,16 +38,25 @@ pub const CLIENT_NAME: &str = "openskydive-windows/0.1";
 
 /// Shown before the first frame: what is shared, with whom, and how to stop.
 pub fn disclosure(a: &Args) -> String {
+    disclosure_with_note(a, false)
+}
+
+fn disclosure_with_note(a: &Args, has_app_note: bool) -> String {
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
         None => "your full screen (display 1)".into(),
+    };
+    let note = if has_app_note {
+        " An app-only note for this target is also sent to the brain."
+    } else {
+        ""
     };
     format!(
         "OpenSkydive is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
          Esc twice may not reach OpenSkydive while a window running as administrator has focus; \
-         click another window first, or close this terminal to stop.",
-        a.brain
+         click another window first, or close this terminal to stop.{note}",
+        a.brain,
     )
 }
 
@@ -54,6 +64,15 @@ pub fn disclosure(a: &Args) -> String {
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "notes") {
+        return match app_notes::command(&args[1..]) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("error: {e}");
+                2
+            }
+        };
+    }
     let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
@@ -61,12 +80,32 @@ pub fn main() -> i32 {
             return 2;
         }
     };
+    let app_note = if let Some(app) = &a.private {
+        match app_notes::for_app(app) {
+            Ok(note) => note,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return 2;
+            }
+        }
+    } else {
+        None
+    };
     let result = if a.fake {
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
-        runner::run(CLIENT_NAME, &a, backends)
+        runner::run_with_memory(
+            CLIENT_NAME,
+            &a,
+            backends,
+            RunHooks {
+                target: FAKE_TARGET,
+                user_events: Box::new(Vec::new),
+            },
+            app_note.as_deref(),
+        )
     } else {
-        eprintln!("{}", disclosure(&a));
-        real(&a)
+        eprintln!("{}", disclosure_with_note(&a, app_note.is_some()));
+        real_with_note(&a, app_note.as_deref())
     };
     match result {
         Ok(lines) => {
@@ -83,7 +122,7 @@ pub fn main() -> i32 {
 }
 
 #[cfg(windows)]
-fn real(a: &Args) -> Result<Vec<String>, String> {
+fn real_with_note(a: &Args, app_note: Option<&str>) -> Result<Vec<String>, String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
     let backends = win::backends(target)?;
@@ -94,7 +133,7 @@ fn real(a: &Args) -> Result<Vec<String>, String> {
         // The session owns the monitor; the hooks come off when it ends.
         user_events: Box::new(move || monitor.drain()),
     };
-    runner::run_with(CLIENT_NAME, a, backends, hooks)
+    runner::run_with_memory(CLIENT_NAME, a, backends, hooks, app_note)
 }
 
 #[cfg(not(windows))]
@@ -104,6 +143,11 @@ fn real(_: &Args) -> Result<Vec<String>, String> {
         user_events: Box::new(Vec::new),
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
+}
+
+#[cfg(not(windows))]
+fn real_with_note(a: &Args, _: Option<&str>) -> Result<Vec<String>, String> {
+    real(a)
 }
 
 #[cfg(test)]

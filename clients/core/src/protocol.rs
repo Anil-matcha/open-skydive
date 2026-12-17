@@ -25,7 +25,7 @@ pub mod ev {
     pub const LIVE_STOP: &str = "live.stop";
     pub const AX_RESULT: &str = "ax.result";
     pub const AX_ELEMENTS: &str = "ax.elements";
-    /// macOS app companion events; this skeleton does not send them yet.
+    /// Local, private planner context supplied by the client.
     pub const MEMORY_SET: &str = "memory.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with

@@ -108,6 +108,8 @@ Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, 
 - Password fields are never read or sent.
 - No telemetry. Run logs stay on your machine. Frames go only to the provider you chose, so pick a local model if that is not acceptable.
 
+App-only notes are managed in **Settings > Privacy > Memory** on macOS. They are sent only when Private mode targets the matching app. The Windows client manages notes with `openskydive-windows notes set|list|remove` and applies them only when launched with the matching `--private APP` target.
+
 ## Repository layout
 
 | Path | What is there |

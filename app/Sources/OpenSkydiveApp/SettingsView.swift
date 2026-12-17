@@ -422,14 +422,70 @@ struct SettingsView: View {
     }
 
     @State var memoryContents = MemoryStore.Contents()
+    @State var appNoteApp = ""
+    @State var appNoteDraft = ""
+    @State var appNoteError: String?
+
+    var noteAppChoices: [String] {
+        let savedApps = memoryContents.appNotes.map(\.app)
+        let selectedApp = state.privateApp.isEmpty ? [] : [state.privateApp]
+        return Array(Set(Self.appChoices(appNoteApp) + savedApps + selectedApp))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
 
     var memorySection: some View {
         Section(header: FormHeader("Memory")) {
             Toggle(isOn: $state.companion.memoryEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remember my recent tasks and preferences")
-                    Text("Kept only on this Mac in ~/.openskydive/memory.json (readable by you alone). A short summary goes to the model you picked with each request, so it plans with your context. Nothing else leaves the Mac.")
+                    Text("Kept only on this Mac in ~/.openskydive/memory.json (readable by you alone). A short summary goes to the model you picked with each request. App-only notes are included only when Private mode targets that app.")
                         .font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Note applies only in", selection: $appNoteApp) {
+                    Text("Choose an app").tag("")
+                    ForEach(noteAppChoices, id: \.self) { Text($0).tag($0) }
+                }
+                .onChange(of: appNoteApp) { _, app in
+                    appNoteDraft = state.memory.appNote(for: app)?.text ?? ""
+                    appNoteError = nil
+                }
+                TextField("A note for this app", text: $appNoteDraft, axis: .vertical)
+                    .lineLimit(2...4)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(appNoteApp.isEmpty)
+                HStack {
+                    Button("Save app note") {
+                        if let error = state.saveAppNote(appNoteDraft, for: appNoteApp) {
+                            appNoteError = error
+                        } else {
+                            memoryContents = state.memory.load()
+                            appNoteDraft = state.memory.appNote(for: appNoteApp)?.text ?? ""
+                            appNoteError = nil
+                        }
+                    }
+                    .disabled(appNoteApp.isEmpty || appNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Remove note") {
+                        if let error = state.removeAppNote(for: appNoteApp) {
+                            appNoteError = error
+                        } else {
+                            memoryContents = state.memory.load()
+                            appNoteDraft = ""
+                            appNoteError = nil
+                        }
+                    }
+                    .disabled(appNoteApp.isEmpty || state.memory.appNote(for: appNoteApp) == nil)
+                    if let appNoteError { Text(appNoteError).font(T.caption).foregroundStyle(.red) }
+                }
+                Text("App notes stay on this Mac and are limited to 500 characters. They are sent only in Private mode when this app is the selected target; whole-screen mode does not include them.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
+            if !memoryContents.appNotes.isEmpty {
+                ForEach(memoryContents.appNotes) { note in
+                    LabeledContent("\(note.app) only") {
+                        Text(note.text).font(T.callout).lineLimit(2).textSelection(.enabled)
+                    }
                 }
             }
             if memoryContents.isEmpty {
@@ -445,10 +501,18 @@ struct SettingsView: View {
             Button("Clear memory") {
                 state.clearMemory()
                 memoryContents = state.memory.load()
+                appNoteDraft = ""
+                appNoteError = nil
             }
             .disabled(memoryContents.isEmpty)
         }
-        .onAppear { memoryContents = state.memory.load() }
+        .onAppear {
+            memoryContents = state.memory.load()
+            if appNoteApp.isEmpty {
+                appNoteApp = !state.privateApp.isEmpty ? state.privateApp : (memoryContents.appNotes.first?.app ?? "")
+            }
+            appNoteDraft = state.memory.appNote(for: appNoteApp)?.text ?? ""
+        }
     }
 
     var about: some View {

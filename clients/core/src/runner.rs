@@ -135,6 +135,17 @@ pub fn run(client_name: &str, a: &Args, backends: Backends) -> Result<Vec<String
 
 /// [`run`] with a real target and a user-input monitor.
 pub fn run_with(client_name: &str, a: &Args, backends: Backends, hooks: RunHooks) -> Result<Vec<String>, String> {
+    run_with_memory(client_name, a, backends, hooks, None)
+}
+
+/// [`run_with`] with an optional note for its Private-mode target app.
+pub fn run_with_memory(
+    client_name: &str,
+    a: &Args,
+    backends: Backends,
+    hooks: RunHooks,
+    app_note: Option<&str>,
+) -> Result<Vec<String>, String> {
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
     if let Some(name) = &a.private {
@@ -149,6 +160,10 @@ pub fn run_with(client_name: &str, a: &Args, backends: Backends, hooks: RunHooks
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     let mut out = vec![format!("session {} with {}", created.session, created.brain)];
+    if let (Some(app), Some(note)) = (&a.private, app_note) {
+        c.set_memory(&format!("App-only note for {app}: {note}"))?;
+        out.push(format!("app-only note active for {app}"));
+    }
     c.capture_once()?;
     if let Some(text) = &a.text {
         c.send_text(text)?;

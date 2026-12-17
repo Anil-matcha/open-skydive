@@ -10,6 +10,18 @@ openskydive-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 openskydive-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
+App-only notes can be managed from PowerShell. Use the executable name accepted
+by `--private` (for example, `notepad`); a saved note is sent to the brain only
+when that same app is selected in Private mode. Notes are stored in
+`%APPDATA%\OpenSkydive\app-notes.json`.
+
+```powershell
+openskydive-windows notes list
+openskydive-windows notes set notepad "Use the existing document and keep edits concise."
+openskydive-windows --private notepad --text "Summarize this document"
+openskydive-windows notes remove notepad
+```
+
 Dry-run is the default. Full screen is the default capture scope; `--private
 APP` (the executable name, e.g. `notepad`) binds the session to the topmost
 running instance of that app (pid plus process creation time). The client

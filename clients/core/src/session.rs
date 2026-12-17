@@ -167,6 +167,15 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// Send private planner context supplied by the local client. App-scoped
+    /// notes are never sent unless the client has a Private-mode target.
+    pub fn set_memory(&mut self, text: &str) -> Result<(), String> {
+        if text.chars().count() > 2_000 {
+            return Err("memory context is too long".into());
+        }
+        self.send(ev::MEMORY_SET, &json!({ "text": text }))
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {

@@ -175,7 +175,7 @@
     },
     "MemorySet": {
       "x-events": ["memory.set"], "x-direction": "client-to-brain",
-      "description": "The user's local memory (recent tasks, stated preferences) as planner context. The brain keeps it in the session only, adds it to the planner prompt, and leaves it out of run logs. Empty clears it.",
+      "description": "The user's local memory (recent tasks, stated preferences, and an optional app-only note) as planner context. The client sends an app-only note only while that app is the selected Private-mode target. The brain keeps it in the session only, adds it to the planner prompt, and leaves it out of run logs. Empty clears it.",
       "type": "object", "required": ["text"], "additionalProperties": false,
       "properties": {"text": {"type": "string", "maxLength": 2000}},
       "examples": [{"text": "Stated preferences: I use Arc"}, {"text": ""}]

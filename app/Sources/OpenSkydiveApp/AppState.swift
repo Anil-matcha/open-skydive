@@ -927,8 +927,12 @@ final class AppState: ObservableObject {
         sendMemory()
     }
 
-    /// The planner context for the brain: the memory when on, else "".
-    var memoryContext: String { companion.memoryEnabled ? memory.context() : "" }
+    /// Global memory is always available when enabled. An app-only note is
+    /// added only for the selected Private-mode target, never in whole-screen mode.
+    var memoryContext: String {
+        guard companion.memoryEnabled else { return "" }
+        return memory.context(forApp: captureMode == .app ? sharedApp : nil)
+    }
 
     func sendMemory() {
         guard status == .connected else { return }
@@ -939,6 +943,31 @@ final class AppState: ObservableObject {
         try? memory.clear()
         sendMemory()
         objectWillChange.send()
+    }
+
+    @discardableResult
+    func saveAppNote(_ text: String, for app: String) -> String? {
+        do {
+            try memory.setAppNote(text, for: app)
+            sendMemory()
+            objectWillChange.send()
+            return nil
+        } catch MemoryError.invalidAppNote {
+            return "Notes cannot contain passwords, secrets or API keys."
+        } catch {
+            return "Could not save the note. Check ~/.openskydive folder permissions."
+        }
+    }
+
+    func removeAppNote(for app: String) -> String? {
+        do {
+            try memory.removeAppNote(for: app)
+            sendMemory()
+            objectWillChange.send()
+            return nil
+        } catch {
+            return "Could not remove the note. Check ~/.openskydive folder permissions."
+        }
     }
 
     // MARK: - Task bookkeeping

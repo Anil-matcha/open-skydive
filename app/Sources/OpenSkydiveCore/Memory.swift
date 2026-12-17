@@ -1,10 +1,10 @@
 import Foundation
 
-/// A small local memory of the user's recent tasks and stated preferences.
+/// Local memory of recent tasks, stated preferences, and app-scoped notes.
 ///
 /// Stored only in `~/.openskydive/memory.json` (folder 0700, file 0600). It
 /// leaves the Mac only inside the planner prompt sent to the model the user
-/// chose (`memory.set`, PROTOCOL.md). Viewable and clearable in Settings.
+/// chose (`memory.set`, protocol/README.md). Viewable and clearable in Settings.
 public final class MemoryStore {
     public struct Entry: Codable, Equatable, Sendable, Identifiable {
         public var text: String
@@ -16,17 +16,41 @@ public final class MemoryStore {
         }
     }
 
+    public struct AppNote: Codable, Equatable, Sendable, Identifiable {
+        public var app: String
+        public var text: String
+        public var at: Date
+        public var id: String { app.lowercased() }
+        public init(app: String, text: String, at: Date = Date()) {
+            self.app = app
+            self.text = text
+            self.at = at
+        }
+    }
+
     public struct Contents: Codable, Equatable, Sendable {
-        public var version = 1
+        public var version = 2
         public var tasks: [Entry] = []
         public var preferences: [Entry] = []
+        public var appNotes: [AppNote] = []
         public init() {}
-        public var isEmpty: Bool { tasks.isEmpty && preferences.isEmpty }
+        public var isEmpty: Bool { tasks.isEmpty && preferences.isEmpty && appNotes.isEmpty }
+
+        enum CodingKeys: String, CodingKey { case version, tasks, preferences, appNotes }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            version = (try? c.decode(Int.self, forKey: .version)) ?? 1
+            tasks = (try? c.decode([Entry].self, forKey: .tasks)) ?? []
+            preferences = (try? c.decode([Entry].self, forKey: .preferences)) ?? []
+            appNotes = (try? c.decode([AppNote].self, forKey: .appNotes)) ?? []
+        }
     }
 
     public static let maxTasks = 12
     public static let maxPreferences = 12
     public static let maxEntryChars = 200
+    public static let maxAppNoteChars = 500
     public static let maxContextChars = 1_500
 
     public let directory: URL
@@ -53,12 +77,38 @@ public final class MemoryStore {
         contents.tasks.removeAll { $0.text.caseInsensitiveCompare(t) == .orderedSame }
         contents.tasks.insert(Entry(text: t, at: now), at: 0)
         contents.tasks = Array(contents.tasks.prefix(Self.maxTasks))
-        if let p = Self.statedPreference(in: task).flatMap(Self.clean) {
+        if let p = Self.statedPreference(in: task).flatMap({ Self.clean($0) }) {
             contents.preferences.removeAll { $0.text.caseInsensitiveCompare(p) == .orderedSame }
             contents.preferences.insert(Entry(text: p, at: now), at: 0)
             contents.preferences = Array(contents.preferences.prefix(Self.maxPreferences))
         }
         try? save()
+    }
+
+    public func appNote(for app: String) -> AppNote? {
+        contents.appNotes.first { $0.app.caseInsensitiveCompare(app) == .orderedSame }
+    }
+
+    /// Add or update a note that is included only for this target app.
+    public func setAppNote(_ text: String, for app: String, at now: Date = Date()) throws {
+        let name = app.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !name.isEmpty, name.unicodeScalars.count <= 120 else { throw MemoryError.invalidAppNote }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = trimmed.isEmpty ? nil : Self.clean(trimmed, maxChars: maxAppNoteChars)?.prefixScalars(maxAppNoteChars)
+        if !trimmed.isEmpty && cleaned == nil { throw MemoryError.invalidAppNote }
+        let before = contents
+        contents.appNotes.removeAll { $0.app.caseInsensitiveCompare(name) == .orderedSame }
+        if let cleaned {
+            contents.appNotes.append(AppNote(app: name, text: cleaned, at: now))
+        }
+        contents.appNotes.sort { $0.app.localizedCaseInsensitiveCompare($1.app) == .orderedAscending }
+        do { try save() } catch { contents = before; throw error }
+    }
+
+    public func removeAppNote(for app: String) throws {
+        let before = contents
+        contents.appNotes.removeAll { $0.app.caseInsensitiveCompare(app) == .orderedSame }
+        do { try save() } catch { contents = before; throw error }
     }
 
     public func clear() throws {
@@ -69,6 +119,7 @@ public final class MemoryStore {
     /// Write with 0600 in a 0700 folder; refuses a folder another user owns or can write.
     public func save() throws {
         let fm = FileManager.default
+        contents.version = 2
         if !fm.fileExists(atPath: directory.path) {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
@@ -90,15 +141,20 @@ public final class MemoryStore {
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    /// The short context the planner gets ("" when empty).
-    public func context() -> String { Self.context(contents) }
+    /// The short context the planner gets. An app note is added only when the
+    /// client has selected that app in Private mode.
+    public func context(forApp app: String? = nil) -> String { Self.context(contents, forApp: app) }
 
-    public static func context(_ c: Contents) -> String {
-        guard !c.isEmpty else { return "" }
+    public static func context(_ c: Contents, forApp app: String? = nil) -> String {
         var lines: [String] = []
         if !c.preferences.isEmpty { lines.append("Stated preferences: " + c.preferences.map(\.text).joined(separator: " | ")) }
         if !c.tasks.isEmpty { lines.append("Recent tasks (newest first): " + c.tasks.map(\.text).joined(separator: " | ")) }
-        return lines.joined(separator: "\n").prefixScalars(maxContextChars)  // well under WireLimits.memoryChars
+        let note = app.flatMap { name in c.appNotes.first { $0.app.caseInsensitiveCompare(name) == .orderedSame } }
+        let global = lines.joined(separator: "\n")
+        guard let note else { return global.prefixScalars(maxContextChars) }
+        let globalBudget = WireLimits.memoryChars - maxAppNoteChars - 160
+        let base = global.prefixScalars(globalBudget)
+        return (base.isEmpty ? "" : base + "\n") + "App-only note for \(note.app): \(note.text)"
     }
 
     /// "Remember that I use Arc", "I prefer dark mode", "always reply in French".
@@ -116,13 +172,13 @@ public final class MemoryStore {
     }
 
     /// One line, capped, with anything that looks like a key or password dropped.
-    static func clean(_ text: String) -> String? {
+    static func clean(_ text: String, maxChars: Int = maxEntryChars) -> String? {
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init).filter { !looksSecret($0) }
         let lower = text.lowercased()
         if ["password", "passcode", "api key", "secret", "token"].contains(where: lower.contains) { return nil }
         let t = words.joined(separator: " ")
         guard !t.isEmpty else { return nil }
-        return String(t.prefix(maxEntryChars))
+        return String(t.prefix(maxChars))
     }
 
     static func looksSecret(_ w: String) -> Bool {
@@ -134,7 +190,7 @@ public final class MemoryStore {
     }
 }
 
-public enum MemoryError: Error, Equatable { case folderNotPrivate, writeFailed }
+public enum MemoryError: Error, Equatable { case folderNotPrivate, writeFailed, invalidAppNote }
 
 /// Which task updates go into memory: only tasks the user started (typed,
 /// spoken or re-activated), when they become active, with memory on and

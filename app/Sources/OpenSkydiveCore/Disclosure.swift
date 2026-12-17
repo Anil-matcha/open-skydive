@@ -135,9 +135,9 @@ public enum Disclosure {
     static let voiceStays = "; your voice stays on this Mac"
 
     /// Memory (Settings > Privacy), when the model is remote.
-    public static let memorySent = "Memory is on: your requests also carry a short list of your recent tasks and stated preferences, kept only on this Mac in ~/.openskydive."
+    public static let memorySent = "Memory is on: your requests carry a short list of recent tasks and stated preferences, kept only on this Mac in ~/.openskydive. An app-only note is sent only when Private mode targets that app."
     /// Memory with a model on this Mac: nothing leaves it.
-    public static let memoryLocal = "Memory is on: your recent tasks and stated preferences stay on this Mac in ~/.openskydive."
+    public static let memoryLocal = "Memory is on: your recent tasks, stated preferences and app-only notes stay on this Mac in ~/.openskydive. App-only notes are included only for their chosen app in Private mode."
 
     /// The first-run screen for the current setup. The Live model's company
     /// is named only while Live is on: with Live off nothing goes to it, so
