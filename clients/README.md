@@ -1,6 +1,7 @@
 # Open Skydive clients for Windows and Linux
 
-Rust workspace: `core` (shared, OS-neutral), `windows`, `linux`. The macOS
+Rust workspace: `core` (shared, OS-neutral), `windows`, `linux`, and the shared
+`desktop` task window for Windows and Linux. The macOS
 client is the Swift package in `app/` (moving to `clients/macos/`). Layout,
 technology choice and first tasks: `MONOREPO.md`.
 
@@ -13,10 +14,13 @@ make check-linux        # type-check the Linux backends for x86_64 Linux from an
 make e2e-linux          # Linux only: real backends against Xvfb, at-spi2-core and GTK windows
 make appimage-linux     # Linux x86_64 only: AppImage with the bundled brain (never published)
 make build-clients      # release binaries
+make desktop            # run the Windows/Linux desktop task window
 ```
 
 The Windows client's real backends, its fixture app, end-to-end test and MSI
-packaging: `windows/README.md`.
+packaging: `windows/README.md`. The MSI adds a Start Menu shortcut to the
+desktop task window. The Linux AppImage opens the same window from its desktop
+entry and starts its bundled brain for the app's lifetime.
 
 Every test runs on any OS: the OS seams (`core/src/backend.rs`: capture,
 accessibility, input, process identity) have fakes (`core/src/fakes.rs`) that
@@ -34,6 +38,20 @@ cargo run --manifest-path clients/Cargo.toml -p openskydive-linux -- --fake --te
 Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).
+
+## Windows and Linux desktop task window
+
+The shared `desktop` crate builds `openskydive-desktop` with native windows
+for Windows and Linux. It provides a task editor, brain connection status,
+Dry run / Background / Guide selection, an app target field, live output and a
+Stop button. The MSI adds it to the Start menu. The AppImage desktop entry
+opens it and keeps the bundled brain running until the window closes.
+
+On a source checkout, start the brain in one terminal with `make brain`, then
+run `make desktop`. The default is Dry run. Background mode requires an app
+target and stays within that app's windows. The client currently denies steps
+that require a confirmation; the desktop window does not yet offer interactive
+approval or Drive mode. macOS continues to use its native SwiftUI app.
 
 ## Linux client
 

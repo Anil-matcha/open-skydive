@@ -1,8 +1,14 @@
 # Open Skydive for Windows
 
-The Windows client: the shared Rust core (`../core`) plus real Windows
-backends. One binary, `openskydive-windows`, talks to the brain over the loopback
-WebSocket like the macOS app does.
+The MSI installs **OpenSkydive** in the Start menu. It opens the desktop task
+window; the `openskydive-windows` command remains available for scripts. The
+window starts the bundled brain on the default loopback URL, lets you preview
+tasks in Dry run or Guide, and offers Background mode for one selected app.
+Risky steps that require confirmation are denied by the headless client.
+
+The Windows client uses the shared Rust core (`../core`) plus real Windows
+backends. The `openskydive-windows` command talks to the brain over the loopback
+WebSocket; `openskydive-desktop` is the task-window shell around that client.
 
 ```
 openskydive-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]

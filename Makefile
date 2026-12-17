@@ -1,8 +1,13 @@
 # OpenSkydive: one-word entry points. Everything stays inside this folder (.venv, app/build).
 PY := .venv/bin/python
 CLI := $(PY) -m openskydive.cli
+ifeq ($(OS),Windows_NT)
+DESKTOP_CLIENT := openskydive-windows
+else
+DESKTOP_CLIENT := openskydive-linux
+endif
 
-.PHONY: app app-debug app-stable brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
+.PHONY: app app-debug app-stable brain-only open brain doctor demo dmg dmg-check desktop test test-python test-swift clean help
 
 help:
 	@echo "make app         Python brain + OpenSkydive.app in one go (scripts/install.sh)"
@@ -12,6 +17,7 @@ help:
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
+	@echo "make desktop     run the Windows/Linux desktop task window (Cargo required)"
 	@echo "make dmg         dist/OpenSkydive.dmg with the brain inside (scripts/build_dmg.sh)"
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (scripts/check_dmg.sh)"
 	@echo "make test        Python tests and Swift tests"
@@ -42,6 +48,10 @@ $(PY):
 
 brain: $(PY)
 	$(CLI) serve
+
+desktop:
+	cargo build --locked --manifest-path clients/Cargo.toml -p $(DESKTOP_CLIENT) -p openskydive-desktop
+	cargo run --locked --manifest-path clients/Cargo.toml -p openskydive-desktop
 
 doctor: $(PY)
 	$(CLI) doctor

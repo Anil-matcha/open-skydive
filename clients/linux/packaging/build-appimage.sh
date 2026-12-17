@@ -4,8 +4,9 @@
 #
 #   clients/linux/packaging/build-appimage.sh [--no-pipewire]
 #
-# Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev and
-# clang (unless --no-pipewire), curl, sha256sum, tar, file. Every download is
+# Linux x86_64 only. Needs: cargo (pinned toolchain), pkg-config,
+# libwayland-dev, libxkbcommon-dev, libgl1-mesa-dev, curl, sha256sum, tar,
+# file. PipeWire builds also need libpipewire-0.3-dev and clang. Every download is
 # pinned and checked against its SHA-256 before use; the brain's Python
 # dependencies are the exact pins in pyproject.toml, wheels only.
 #
@@ -45,7 +46,7 @@ fetch() { # spec -> prints the verified local path
   echo "$CACHE/$name"
 }
 
-echo "1/6 client (release$( [ -n "$FEATURES" ] && echo ', pipewire'))"
+echo "1/6 clients and desktop window (release$( [ -n "$FEATURES" ] && echo ', pipewire'))"
 # No build machine paths in the binary (panic locations, debug strings):
 # the repo, the cargo home and the home directory are remapped. Whichever
 # mapping wins for a path under both, neither real prefix stays.
@@ -54,12 +55,13 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build-home --remap-path-prefix=$CAR
 # Its own target dir: other RUSTFLAGS would rebuild the normal one.
 export CARGO_TARGET_DIR="$OUT/target"
 # shellcheck disable=SC2086
-cargo build --locked --release --manifest-path "$ROOT/clients/Cargo.toml" -p openskydive-linux $FEATURES
+cargo build --locked --release --manifest-path "$ROOT/clients/Cargo.toml" -p openskydive-linux -p openskydive-desktop $FEATURES
 
 echo "2/6 AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin"
 install -m 0755 "$CARGO_TARGET_DIR/release/openskydive-linux" "$APPDIR/usr/bin/openskydive-linux"
+install -m 0755 "$CARGO_TARGET_DIR/release/openskydive-desktop" "$APPDIR/usr/bin/openskydive-desktop"
 install -m 0755 "$ROOT/clients/linux/packaging/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$ROOT/clients/linux/packaging/openskydive.desktop" "$APPDIR/openskydive.desktop"
 install -m 0644 "$ROOT/clients/linux/packaging/openskydive.svg" "$APPDIR/openskydive.svg"

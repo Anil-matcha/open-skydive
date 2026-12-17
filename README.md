@@ -106,7 +106,7 @@ For a Windows source install, run these from the project folder instead:
 
 To select a downloaded model for Windows microphone input, run the packaged brain with `openskydive-run --live --voice --stt parakeet:v3` and pass your configured provider options. The launcher uses the bundled Python runtime and local speech engine.
 
-On macOS and Linux, use the `openskydive speech-model` command instead. The Windows native client is command-line based; model management is provided by the bundled command above.
+On macOS and Linux, use the `openskydive speech-model` command instead. Windows also includes a desktop task window from the Start menu; the command-line client and speech-model command remain available for scripts and PowerShell.
 
 Available models are `parakeet:v3`, `canary:180m-flash`, `whisper:small` and `whisper:turbo`. Downloads range from about 250 MB to 1.1 GB. Files are saved under `~/.openskydive/models` on Windows and Linux, or `~/Library/Application Support/OpenSkydive/models` on macOS. Each file is checked against a pinned SHA-256 hash before it is accepted. After download, transcription runs locally and does not send audio to a speech provider.
 
@@ -131,6 +131,12 @@ Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, 
 - No telemetry. Run logs stay on your machine. Frames go only to the provider you chose, so pick a local model if that is not acceptable.
 
 App-only notes are managed in **Settings > Privacy > Memory** on macOS. They are sent only when Private mode targets the matching app. The Windows client manages notes with `openskydive-windows notes set|list|remove` and applies them only when launched with the matching `--private APP` target.
+
+On Windows, open **OpenSkydive** from the Start menu. On Linux, launch the
+OpenSkydive AppImage from your desktop environment. The task window can start
+the bundled brain, preview a task in Dry run or Guide, and run Background mode
+inside one selected app. Background mode refuses steps that need a user
+confirmation; use the macOS app for its interactive confirmation flow.
 
 ## Repository layout
 

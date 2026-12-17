@@ -15,6 +15,7 @@ clients/
   core/                    Rust: protocol, session, safety, privacy, fakes (Windows and Linux)
   windows/                 Rust: Windows backends and the openskydive-windows binary
   linux/                   Rust: Linux backends and the openskydive-linux binary
+  desktop/                 Rust: shared Windows/Linux native task window
   scripts/fake_brain.py    the real brain with the scripted fake model, for client tests
   Cargo.toml, Cargo.lock   Rust workspace, every dependency pinned
 protocol/

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=OpenSkydive
-Comment=Open-source computer-use agent: full screen by default, Private mode for one app
-Exec=openskydive
+Comment=Control desktop tasks with OpenSkydive
+Exec=AppRun desktop
 Icon=openskydive
-Terminal=true
+Terminal=false
 Categories=Utility;

@@ -20,6 +20,9 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="OpenSkydive" />
     </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="OpenSkydivePrograms" Name="OpenSkydive" />
+    </StandardDirectory>
 
     <!-- Everything build-msi.ps1 staged: bin\, brain\, openskydive-brain.cmd, LICENSE. -->
     <ComponentGroup Id="Staged" Directory="INSTALLFOLDER">
@@ -29,10 +32,16 @@
     <Component Id="PathEntry" Directory="INSTALLFOLDER" Guid="5B0D6E43-2C55-4B7A-9E0E-4C1E8F0B9A21">
       <Environment Id="OpenSkydivePath" Name="PATH" Value="[INSTALLFOLDER]bin" Permanent="no" Part="last" Action="set" System="yes" />
     </Component>
+    <Component Id="DesktopStartMenuShortcut" Directory="OpenSkydivePrograms" Guid="8CC454D2-0C15-41E5-8DE0-462318F6DEB4">
+      <Shortcut Id="OpenSkydiveDesktopShortcut" Name="OpenSkydive" Target="[INSTALLFOLDER]bin\openskydive-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveOpenSkydivePrograms" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\OpenSkydive" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
 
     <Feature Id="Main" Title="OpenSkydive" Level="1">
       <ComponentGroupRef Id="Staged" />
       <ComponentRef Id="PathEntry" />
+      <ComponentRef Id="DesktopStartMenuShortcut" />
     </Feature>
   </Package>
 </Wix>
