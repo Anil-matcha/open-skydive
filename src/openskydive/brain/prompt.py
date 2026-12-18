@@ -245,7 +245,10 @@ def system_prompt(
         )
         prompt += (
             '\nUse open "Name" to launch apps. Do not type app names into Start or web search. '
-            "Check the new screen and input focus before typing. Continue through every requested step. "
+            "Resolve a clear spoken app name to its installed app label. For any task that names a destination app, launch it "
+            "with that installed app name when no matching window "
+            "is visible. After opening it, check the new screen and input focus, then continue through every requested step; "
+            "do not stop after launch. "
             "If the app name is unclear, ask with say instead of guessing.\n"
         )
     if app_client and not guide and platform == "macos":

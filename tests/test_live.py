@@ -581,6 +581,11 @@ def test_tool_act_stops_after_a_refused_confirm_on_a_name_that_says_ok():
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
         agent.last_act_t = None
+        agent._act_call_seq = 0
+        agent._repeat_click = None
+        agent._repeat_click_count = 0
+        agent._repeat_click_changes = None
+        agent._repeat_click_call = -1
         seen = []
 
         async def live_act(lines):
@@ -607,6 +612,11 @@ def test_tool_act_does_not_stop_after_typing_those_words():
         agent.refs = {}
         agent.act_lock = asyncio.Lock()
         agent.last_act_t = None
+        agent._act_call_seq = 0
+        agent._repeat_click = None
+        agent._repeat_click_count = 0
+        agent._repeat_click_changes = None
+        agent._repeat_click_call = -1
         seen = []
 
         async def live_act(lines):

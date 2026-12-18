@@ -204,6 +204,7 @@ def test_missing_release_fails(tmp_path):
     assert not dest.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux install paths cannot be exercised by MSYS on Windows")
 def test_linux_good_hash_installs_the_appimage(tmp_path, linux_release):
     write_sums(linux_release, {APPIMAGE: sha256(linux_release / APPIMAGE)})
     dest = tmp_path / "bin"
@@ -215,6 +216,7 @@ def test_linux_good_hash_installs_the_appimage(tmp_path, linux_release):
     assert not leftovers(tmp_path)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux install paths cannot be exercised by MSYS on Windows")
 def test_linux_bad_hash_installs_nothing(tmp_path, linux_release):
     write_sums(linux_release, {APPIMAGE: "f" * 64})
     dest = tmp_path / "bin"
@@ -223,6 +225,7 @@ def test_linux_bad_hash_installs_nothing(tmp_path, linux_release):
     assert not (dest / "openskydive").exists() and not leftovers(tmp_path)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux install paths cannot be exercised by MSYS on Windows")
 def test_linux_other_arch_is_refused(tmp_path, linux_release):
     r = run(tmp_path, linux_release, tmp_path / "bin", OPENSKYDIVE_OS="Linux", OPENSKYDIVE_ARCH="aarch64")
     assert r.returncode != 0 and "x86_64" in r.stderr

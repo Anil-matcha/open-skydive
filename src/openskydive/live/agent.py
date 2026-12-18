@@ -536,6 +536,8 @@ class LiveAgent:
                         self._ref(f)
                     else:
                         key = m.group(3)
+                        if key not in self.refs:
+                            return None, f"unknown ref {key}; find the target first"
                         f = await self._refresh_ref(key)
                         if f is None:
                             return None, f"could not refresh target ref {key}; find it again"

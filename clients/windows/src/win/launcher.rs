@@ -1,9 +1,14 @@
-//! Start an app by executable name without invoking a shell or passing arguments.
+//! Start an executable or exact Start-menu app shortcut without passing a command through a shell.
 
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use openskydive_client_core::backend::AppLauncher;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{PCWSTR, w};
 
 pub struct WinAppLauncher;
 
@@ -24,16 +29,75 @@ impl AppLauncher for WinAppLauncher {
             Some(_) => return Err("bad_command: Windows app names must be executable names".into()),
             None => format!("{name}.exe"),
         };
-        let path = find_executable(&executable)
+        if let Some(path) = find_executable(&executable) {
+            Command::new(path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("open_not_found: could not start {name:?}: {e}"))?;
+            return Ok("process-launch");
+        }
+        let shortcut = find_start_menu_shortcut(name)
             .ok_or_else(|| format!("open_not_found: no app named {name:?} was found on this computer"))?;
+        open_shortcut(&shortcut).map_err(|e| format!("open_not_found: could not start {name:?}: {e}"))?;
+        Ok("start-menu-shortcut")
+    }
+}
 
-        Command::new(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("open_not_found: could not start {name:?}: {e}"))?;
-        Ok("process-launch")
+fn find_start_menu_shortcut(name: &str) -> Option<PathBuf> {
+    let roots = ["APPDATA", "ProgramData"]
+        .into_iter()
+        .filter_map(|key| std::env::var_os(key))
+        .map(PathBuf::from)
+        .map(|root| {
+            root.join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs")
+        });
+    let mut pending: Vec<PathBuf> = roots.filter(|root| root.is_dir()).collect();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                pending.push(path);
+            } else if path
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+                && path
+                    .file_stem()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|stem| stem.eq_ignore_ascii_case(name))
+            {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn open_shortcut(path: &Path) -> Result<(), String> {
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // ShellExecute opens only the exact Start-menu shortcut selected by name;
+    // no command text or arguments are passed through a shell.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(path.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        Err(format!("Windows ShellExecuteW returned {}", result.0 as isize))
+    } else {
+        Ok(())
     }
 }
 
