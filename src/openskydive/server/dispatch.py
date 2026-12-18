@@ -89,6 +89,7 @@ class WireGate(SafetyGate):
             # first unless the user turned confirmations off in the app.
             mode=cfg.risk_check if not live else "mutating",
             confirmations=getattr(session, "confirmations", True),
+            confirm_every_action=getattr(session, "confirm_every_action", False),
             platform=getattr(session, "platform", None),
         )
 

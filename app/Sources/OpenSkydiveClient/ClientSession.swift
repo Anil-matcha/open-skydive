@@ -10,8 +10,10 @@ public struct SessionConfig {
     public var targetApp: String?
     /// `screen` (default): stream the whole display. `app`: Private mode.
     public var captureMode: CaptureMode = .defaultMode
-    /// Ask before sending, deleting, paying or entering credentials. Off: never ask.
+    /// Ask before sending, deleting, paying or entering credentials.
     public var confirmations = true
+    /// Ask before every computer action, including otherwise low-risk actions.
+    public var confirmEveryAction = false
     /// How long the confirmation pill waits before answering no. The brain's
     /// countdown is a backstop (it keeps the request open longer); Settings
     /// picks this shorter one. 10 matches the old hard cap.
@@ -271,7 +273,8 @@ public final class ClientSession {
     func opened() {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations,
+                                   confirmEveryAction: config.confirmEveryAction, capabilities: capabilities)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)

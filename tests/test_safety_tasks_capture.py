@@ -90,6 +90,22 @@ def test_confirmations_off_never_asks_but_deny_rules_hold():
     assert run(gate.check(parse_line('type "sudo rm -rf /"'))).action == "deny"
 
 
+def test_confirm_every_action_overrides_risk_setting_but_keeps_hard_denies():
+    gate = SafetyGate(FakeDecider({"risk": 0}), confirmations=False, confirm_every_action=True)
+    for line in ("click 10 10", "move 1 1", "scroll 1 1 0 10", "press down", 'type "hello"', "inspect 1 1 10 10"):
+        verdict = run(gate.check(parse_line(line)))
+        assert verdict.action == "confirm", line
+        assert verdict.reason == "confirm every action is enabled", line
+    assert run(gate.check(parse_line('type "sudo rm -rf /"'))).action == "deny"
+    assert run(gate.check(parse_line("release all"))).action == "allow"
+
+
+def test_confirm_every_action_does_not_apply_to_non_actions():
+    gate = SafetyGate(FakeDecider({"risk": 0}), confirm_every_action=True)
+    for line in ('say "done"', 'note "remember this"', "wait 50", 'done "finished"'):
+        assert run(gate.check(parse_line(line))).action == "allow", line
+
+
 def test_safe_commands_skip_decider():
     d = FakeDecider()
     gate = SafetyGate(d)

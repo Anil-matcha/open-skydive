@@ -139,8 +139,10 @@ final class AppState: ObservableObject {
     @Published var model: String { didSet { defaults.set(model, forKey: "model") } }
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
     /// Ask before sending, deleting, paying or entering credentials (default
-    /// on). Off: OpenSkydive never asks. Sent to the brain in session.create.
+    /// on). Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    /// Ask before every computer action, even if it looks harmless.
+    @Published var confirmEveryAction: Bool { didSet { defaults.set(confirmEveryAction, forKey: "confirmEveryAction"); captureChanged(oldValue != confirmEveryAction) } }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -365,6 +367,7 @@ final class AppState: ObservableObject {
             ?? BrainLaunch.provider(named: initialProvider).defaultModel
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
+        confirmEveryAction = d.bool(forKey: "confirmEveryAction")
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
@@ -739,6 +742,7 @@ final class AppState: ObservableObject {
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
+        cfg.confirmEveryAction = confirmEveryAction
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance

@@ -748,7 +748,9 @@ struct OnboardingView: View {
                           text: "Press Esc twice to stop everything, any time.",
                           spoken: "Press Escape twice to stop everything, any time.")
                 safetyRow(lead: Image(systemName: "hand.raised.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(OB.ink),
-                          text: state.confirmRisky
+                          text: state.confirmEveryAction
+                            ? "It asks before every computer action. You approve each step."
+                            : state.confirmRisky
                             ? "It asks first only before sends, deletes, purchases, payments and passwords."
                             : "Asking first is off. Turn it on in Settings > Safety.")
             }

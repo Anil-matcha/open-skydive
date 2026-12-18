@@ -125,7 +125,14 @@ struct SettingsView: View {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Everything else runs without asking. Off: OpenSkydive never asks.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Turn this off to skip these risk-based prompts. Confirm every action overrides it.").font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
+            Toggle(isOn: $state.confirmEveryAction) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Confirm every action")
+                    Text("Ask before each click, key, typing, scroll, app change or drawing. Dry-run only reports the prompt.")
+                        .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Stepper(value: $state.countdown, in: 1...10) {

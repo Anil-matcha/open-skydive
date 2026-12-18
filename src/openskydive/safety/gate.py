@@ -16,8 +16,10 @@ Order of checks:
    is matched to the table element under the point.
 A low risk score never overrides rules 1-2 or the floor.
 
-`confirmations=False` (the user turned confirmations off) turns every
-`confirm` into `allow`; deny rules still apply.
+`confirmations=False` (the user turned risk-based confirmations off) turns
+every `confirm` into `allow`; deny rules still apply. `confirm_every_action`
+asks before every computer or drawing command and takes precedence over that
+setting.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -36,7 +38,8 @@ import time
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from ..commands import Command, describe_command, element_text
+from .. import draw
+from ..commands import MUTATING, POINTER, Command, describe_command, element_text
 from ..decide import base as q
 from ..decide.base import Answer, Decider
 from ..decide.local import LocalDecider, risky
@@ -121,6 +124,9 @@ CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type"
 # question), `type #N "..."` like type (deny rules too). `focus #N` only moves
 # keyboard focus inside the target app, like a move: no risk check.
 TEXT_VERBS = {"type", "el_type"}
+# Commands that make a visible or external change. `release` is deliberately
+# omitted: it must remain available to release held input and stop safely.
+CONFIRM_EVERY_ACTION_VERBS = MUTATING | POINTER | {"point", "point_at", "el_point"} | draw.ALL_DRAW_VERBS
 
 
 @dataclass
@@ -153,6 +159,7 @@ class SafetyGate:
         confirm: Callable[[Command, Verdict], Awaitable[bool]] | None = None,
         live: bool = False,
         confirmations: bool = True,
+        confirm_every_action: bool = False,
         platform: str | None = None,
     ):
         # The client's OS (session.create); None: the brain's own OS.
@@ -166,6 +173,7 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        self.confirm_every_action = confirm_every_action
         self.held: set[str] = set()
         pc = self.platform != "macos"
         self.confirm_combos = CONFIRM_COMBOS + WINDOWS_CONFIRM_COMBOS if pc else CONFIRM_COMBOS
@@ -252,6 +260,8 @@ class SafetyGate:
         v = self.rule_check(cmd)
         if v is not None and v.action == "deny":
             return v
+        if self.confirm_every_action and cmd.verb in CONFIRM_EVERY_ACTION_VERBS:
+            return v or Verdict("confirm", "confirm every action is enabled")
         if v is None and self.needs_risk_check(cmd):
             score, ms, backend = await self.risk(cmd, frame, context, under)
             target = element_text(cmd) or under
@@ -276,7 +286,7 @@ class SafetyGate:
         # and buttons no longer need a confirmation (they are not
         # irreversible, and Esc twice releases them). With confirmations off,
         # nothing asks; deny rules still hold.
-        if v.action == "confirm" and not self.confirmations:
+        if v.action == "confirm" and not self.confirmations and not self.confirm_every_action:
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
 

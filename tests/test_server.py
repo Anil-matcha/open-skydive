@@ -161,6 +161,22 @@ def test_confirmations_off_never_asks():
     asyncio.run(run())
 
 
+def test_confirm_every_action_prompts_before_a_harmless_action_even_if_risk_prompts_are_off():
+    async def run():
+        async with client("background", confirmations=False, confirm_every_action=True) as (ws, s):
+            assert s.confirm_every_action is True and s.confirmations is True
+            work = asyncio.create_task(s.call("act", lines=["move 4 6"]))
+            request = await until(ws, "confirm.request")
+            assert request["summary"] == "move 4 6"
+            await send(ws, "confirm.reply", confirm_id=request["confirm_id"], approved=True)
+            command = (await until(ws, "computer.commands"))["cmds"][0]
+            assert command["line"] == "move 4 6"
+            await ack(ws, command)
+            assert await work == ["move 4 6 (ok)"]
+
+    asyncio.run(run())
+
+
 def test_consent_confirmation_and_revocation():
     async def run():
         async with client() as (ws, s):
