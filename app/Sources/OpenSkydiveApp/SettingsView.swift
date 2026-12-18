@@ -1,3 +1,4 @@
+import AppKit
 import OpenSkydiveClient
 import OpenSkydiveCore
 import SwiftUI
@@ -254,24 +255,22 @@ struct SettingsView: View {
                         }
                     }
                 } else {
-                    HStack {
-                        SecureField("Paste the key", text: $keyDraft.value)
+                    HStack(spacing: 8) {
+                        SecureField("", text: $keyDraft.value, prompt: Text("Paste the key"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: .infinity)
+                            .id(keyAccount)
                             .disabled(keyCheck.checking)
                             .onChange(of: keyDraft.value) { _, _ in keyCheck.cancel() }
-                        Button(keyCheck.checking ? "Checking…" : "Check & Save") {
-                            guard let provider = BrainLaunch.providers.first(where: { $0.keyAccount == keyAccount }) else { return }
-                            let submitted = keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let account = keyAccount
-                            keyCheck.check(vendor: provider.name, account: account, key: submitted) { valid in
-                                guard valid, keyAccount == account,
-                                      keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines) == submitted else { return }
-                                if keyDraft.save(using: { KeychainStore.save($0, account: account) }) {
-                                    state.keySaved(account: account)
-                                    keyCheck.saved()
-                                }
-                            }
+                            .onSubmit(checkAndSaveKey)
+                        Button("Paste") {
+                            guard let text = NSPasteboard.general.string(forType: .string) else { return }
+                            keyDraft.value = text
                         }
-                        .disabled(!keyDraft.canSave || keyCheck.checking)
+                        .disabled(keyCheck.checking)
+                        Button(keyCheck.checking ? "Checking…" : "Check & Save", action: checkAndSaveKey)
+                            .disabled(!keyDraft.canSave || keyCheck.checking)
                     }
                 }
                 if let message = keyCheck.message {
@@ -284,6 +283,21 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
                 Text("Keys stay in your login Keychain. OpenSkydive hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
+            }
+        }
+    }
+
+    private func checkAndSaveKey() {
+        guard keyDraft.canSave, !keyCheck.checking,
+              let provider = BrainLaunch.providers.first(where: { $0.keyAccount == keyAccount }) else { return }
+        let submitted = keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = keyAccount
+        keyCheck.check(vendor: provider.name, account: account, key: submitted) { valid in
+            guard valid, keyAccount == account,
+                  keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines) == submitted else { return }
+            if keyDraft.save(using: { KeychainStore.save($0, account: account) }) {
+                state.keySaved(account: account)
+                keyCheck.saved()
             }
         }
     }

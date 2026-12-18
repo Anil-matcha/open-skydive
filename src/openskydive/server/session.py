@@ -26,6 +26,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..providers.base import ProviderError
 from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
@@ -889,7 +890,12 @@ class Session:
                 error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
-        backend = make_backend(provider or cfg.live_provider, cfg, silence_ms=cfg.live_silence_ms)
+        try:
+            backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)
+        except (ProviderError, ValueError) as exc:
+            message = str(exc) or "cannot start the live session"
+            await self.emit("live.state", on=False, provider=spec, error=message)
+            raise ValueError(message) from None
         grounder = None
         if cfg.grounder:
             try:

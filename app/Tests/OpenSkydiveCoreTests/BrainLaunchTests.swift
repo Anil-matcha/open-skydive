@@ -17,6 +17,9 @@ import Testing
     }
 
     @Test func brainGetsTheSelectedProvidersKeyNotEveryKey() {
+        #expect(BrainLaunch.liveKeyAccount("gemini-live:gemini-4-live") == "GEMINI_API_KEY")
+        #expect(BrainLaunch.liveKeyAccount("openai-realtime:gpt-realtime") == "OPENAI_API_KEY")
+        #expect(BrainLaunch.liveKeyAccount("fake:fixture") == nil)
         #expect(BrainLaunch.brainKeyAccounts(provider: "OpenRouter", liveProvider: "gemini-live:gemini-4-live")
             == ["OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"])
         #expect(BrainLaunch.brainKeyAccounts(provider: "Anthropic", liveProvider: "openai-realtime:gpt-realtime")

@@ -307,3 +307,14 @@ def test_run_reports_unavailable_model(monkeypatch):
     monkeypatch.setattr(speech, "problem", lambda _spec: "model is not downloaded")
     with pytest.raises(speech.LocalSpeechError, match="not downloaded"):
         speech._run("test:model", None)
+
+
+def test_cli_speech_model_status_dispatches(monkeypatch, capsys):
+    from openskydive import cli
+
+    monkeypatch.setattr(speech, "python_supported", lambda: True)
+    monkeypatch.setattr(speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(speech, "installed", lambda _spec: False)
+    assert cli.main(["speech-model", "status"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines == [f"{spec} missing" for spec in speech.MODELS]

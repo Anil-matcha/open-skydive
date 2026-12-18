@@ -809,8 +809,16 @@ final class AppState: ObservableObject {
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
-            self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
-            if !l.on && self.live { self.endLive(notify: false) }
+            if l.on {
+                self.liveDetail = l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
+            } else {
+                if self.live {
+                    self.endLive(notify: false, error: l.error)
+                } else if let error = l.error {
+                    self.liveDetail = error
+                }
+                if let error = l.error { self.overlay.model.showError(error) }
+            }
         }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
@@ -931,6 +939,15 @@ final class AppState: ObservableObject {
             showDisclosure()
             return
         }
+        // Fail fast before opening the microphone when our own brain lacks the Live key.
+        let resolvedLive = LiveProviders.forApp(liveProvider)
+        if brain.running, let account = BrainLaunch.liveKeyAccount(resolvedLive),
+           !keyIsSaved(account), brain.baseEnvironment[account]?.isEmpty != false {
+            wantsLive = false
+            liveDetail = "Add \(account) in Settings > Models."
+            overlay.model.showError("Needs \(account)")
+            return
+        }
         if listening { stopListening() }
         mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
         mic.onChunk = { [weak self] c in
@@ -945,14 +962,14 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
-        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
+        if let session, status == .connected { session.startLive(provider: resolvedLive) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 
-    func endLive(notify: Bool) {
+    func endLive(notify: Bool, error: String? = nil) {
         guard live else { return }
         live = false
-        liveDetail = nil
+        liveDetail = error
         mic.stop()
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)

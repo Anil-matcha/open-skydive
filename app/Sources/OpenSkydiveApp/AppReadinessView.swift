@@ -80,11 +80,11 @@ struct AppReadinessView: View {
 
     private var shortcutCheck: Check {
         switch state.talkShortcutRegistered {
-        case true:
+        case .some(true):
             return Check(id: "talk-shortcut", title: "Talk shortcut", detail: "Registered and ready.", mark: .ready)
-        case false:
+        case .some(false):
             return Check(id: "talk-shortcut", title: "Talk shortcut", detail: state.shortcutNote ?? "The shortcut is already in use. Choose another in Settings > Shortcuts.", mark: .attention)
-        case nil:
+        case .none:
             return Check(id: "talk-shortcut", title: "Talk shortcut", detail: "Checking shortcut registration.", mark: .checking)
         }
     }

@@ -291,9 +291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func show(_ name: String) {
         popover.performClose(nil)
+        NSApp.activate(ignoringOtherApps: true)
         if let w = windows[name] {
             w.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
             return
         }
         let w = AppWindows.make(name, state: state) { [weak self] in
@@ -304,7 +304,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         w.center()
         windows[name] = w
         w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }
 

@@ -785,3 +785,63 @@ def test_live_agent_cancels_inflight_tool_on_tool_cancel():
         await s.live_stop()
 
     asyncio.run(run())
+
+
+def test_live_start_missing_key_emits_error_without_dropping_session(monkeypatch):
+    import types
+
+    from openskydive.server import Hub
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    class FakeWS:
+        def __init__(self, messages):
+            self.request = types.SimpleNamespace(path="/v1/session")
+            self._messages = iter(messages)
+            self.sent = []
+
+        async def recv(self):
+            return next(self._messages)
+
+        async def send(self, msg):
+            self.sent.append(json.loads(msg))
+
+        async def close(self, *_args, **_kwargs):
+            pass
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._messages)
+            except StopIteration:
+                raise StopAsyncIteration
+
+    ws = FakeWS(
+        [
+            json.dumps(
+                {
+                    "type": "session.create",
+                    "data": {"mode": "dry-run", "modes": ["dry-run"], "displays": []},
+                }
+            ),
+            json.dumps({"type": "live.start", "data": {"provider": "gemini-live:gemini-4-live"}}),
+            json.dumps({"type": "client.state", "data": {"held": []}}),
+        ]
+    )
+
+    hub = Hub(Config(live_provider="gemini-live:gemini-4-live"))
+    asyncio.run(hub.websocket(ws))
+    live_states = [e["data"] for e in ws.sent if e["type"] == "live.state"]
+    assert live_states == [
+        {
+            "on": False,
+            "provider": "gemini-live:gemini-4-live",
+            "error": "no Gemini API key (set GEMINI_API_KEY)",
+        }
+    ]
+    errors = [e["data"] for e in ws.sent if e["type"] == "error"]
+    assert errors == [{"code": "bad_event", "message": "Invalid event or busy session"}]
+    assert any(e["type"] == "session.created" for e in ws.sent)
