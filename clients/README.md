@@ -77,6 +77,51 @@ AT-SPI application name; two running instances are refused (use `pid:N`).
 The client sends `platform: "linux"` in session.create (the core derives it
 from the client name).
 
+### GNOME Wayland runtime smoke
+
+The automated Linux E2E currently runs on X11 under Xvfb. To exercise the real
+Wayland portal and PipeWire path, log into a GNOME Wayland desktop and run:
+
+```sh
+bash clients/linux/scripts/wayland-smoke.sh
+```
+
+It needs Rust/Cargo, clang, `pkg-config`, `libpipewire-0.3-dev`, `python3-gi`,
+`gir1.2-gtk-3.0`, `xdg-desktop-portal`, and GNOME's ScreenCast and
+GlobalShortcuts portal interfaces. The script starts a disposable GTK fixture
+and runs three interactive checks. Approve full-screen capture in GNOME's
+picker; the Private check asks you to choose the fixture window and confirm
+the stop shortcut. When asked, press that shortcut once. The Drive check asks
+for keyboard/pointer access; after those dialogs close, focus the fixture's
+Name field. The tests assert a PipeWire JPEG arrives, the Private frame is
+bound to the fixture, AT-SPI exposes the Name/button but not the secure
+Password control or its value, a Background press reaches the fixture, the
+stop shortcut reaches the client, and Drive-mode keyboard input reaches the
+focused fixture only after portal consent. A declined portal request or
+missing capability is a failed check.
+
+This smoke does not validate RemoteDesktop pointer input, multi-monitor
+selection, behavior after disconnecting a monitor, portal-denial behavior, or
+AppImage startup. Record those manually on the same GNOME machine before
+marking P0 complete:
+
+1. Record distro/version, GNOME Shell version, portal backend/version, and
+   whether the session is Wayland.
+2. Run the AppImage from `make appimage-linux` and confirm its window opens;
+   close it and confirm its bundled brain also exits.
+3. With two displays attached, grant screen sharing and verify the selected
+   display and its dimensions; repeat with the other display and disconnect
+   one display during a session. Confirm capture stops safely if the stream
+   disappears.
+4. In Drive mode, grant RemoteDesktop access and perform one harmless pointer
+   action in the fixture. Confirm it is delivered only after portal consent.
+   Test cancellation and confirm no action is sent.
+5. In Private mode, verify the picker selection, button press, secure-field
+   omission, and confirmed stop shortcut. Decline each portal prompt once and
+   confirm the run exits without capture or input.
+6. Save the command output and the observations above alongside the runtime
+   validation record. Do not record screenshot contents or fixture secrets.
+
 What has run where:
 
 - macOS: every pure part (pixels and JPEG, window ownership, paint tracking,
@@ -85,8 +130,10 @@ What has run where:
   `make check-linux` type-checks and clippy-checks all Linux code except the
   `pipewire` module.
 - Real Linux (Ubuntu 24.04, Xvfb, throwaway machine): `scripts/e2e.sh`
-  passes, and `pw.rs` type-checks against libpipewire. The Wayland portals
-  at runtime have not run; the AppImage script has run there (see the PR).
+  passes, and `pw.rs` type-checks against libpipewire. The opt-in
+  `scripts/wayland-smoke.sh` now exercises real GNOME Wayland portals, but has
+  not yet run on a real GNOME desktop. RemoteDesktop pointer, multi-monitor,
+  portal denial, and AppImage desktop launch still need the manual checks above.
 - Wayland Private mode: the portal does not say which process owns the
   window the user picked, so the binding is the user's pick in the dialog.
 
