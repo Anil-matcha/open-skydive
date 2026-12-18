@@ -27,6 +27,12 @@ def test_find_claude_finds_exe_on_windows(tmp_path, monkeypatch):
     assert cc.find_claude(env={"PATH": ""}, home=tmp_path) == str(exe)
 
 
+def test_doctor_says_claude_plan_needs_no_key():
+    from openskydive.cli import _key_vendor
+
+    assert _key_vendor("claudecode:") is None and _key_vendor("claudecode:sonnet") is None
+
+
 def test_argv_is_locked_down():
     argv = cc.build_argv("/x/claude", "sonnet", "sys")
     assert argv[:2] == ["/x/claude", "-p"]

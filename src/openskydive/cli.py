@@ -74,6 +74,7 @@ def _key_vendor(spec: str) -> str | None:
         "whisper-local",
         "chatgpt",
         "codex",
+        "claudecode",
     }:
         return None
     if vendor == "structured":
