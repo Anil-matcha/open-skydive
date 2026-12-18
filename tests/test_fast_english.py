@@ -67,16 +67,16 @@ def segment(text, score=-0.1, silence=0.0):
 
 
 def test_load_checks_model_files_and_uses_cpu_local_model(monkeypatch, tmp_path):
-    with pytest.raises(ValueError, match="missing local English model"):
-        FastEnglish._load(tmp_path)
-    (tmp_path / "model.bin").touch()
-    (tmp_path / "tokenizer.json").touch()
     calls = []
     monkeypatch.setitem(
         sys.modules,
         "faster_whisper",
         types.SimpleNamespace(WhisperModel=lambda *args, **kwargs: calls.append((args, kwargs)) or "model"),
     )
+    with pytest.raises(ValueError, match="missing local English model"):
+        FastEnglish._load(tmp_path)
+    (tmp_path / "model.bin").touch()
+    (tmp_path / "tokenizer.json").touch()
     assert FastEnglish._load(tmp_path) == "model"
     assert calls == [
         ((str(tmp_path),), {"device": "cpu", "compute_type": "int8", "cpu_threads": 6, "local_files_only": True})

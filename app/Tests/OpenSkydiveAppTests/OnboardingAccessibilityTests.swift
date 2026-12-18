@@ -73,7 +73,7 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 let expectedLabels: [OnboardingStep: [String]] = [
     .welcome: ["OpenSkydive", "Get started"],
     .model: ["Step 1 of 6: Model", "Pick your model", "ChatGPT plan", "OpenAI key", "Other providers", "Fully local",
-             "OpenAI API key", "Save key", "Model name", "Just looking? Use the Demo model", "Back", "Skip", "Continue"],
+             "OpenAI API key", "Check & Save key", "Model name", "Just looking? Use the Demo model", "Back", "Skip", "Continue"],
     .share: ["Step 2 of 6: What is sent", "What is sent, and to whom", "OpenSkydive sends your screen",
              "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
     .permissions: ["Let OpenSkydive see, hear and act", "Accessibility: ", "Screen Recording: ", "Microphone: ", "Back", "Continue"],
