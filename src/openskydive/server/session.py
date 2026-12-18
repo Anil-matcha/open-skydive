@@ -194,6 +194,7 @@ class Session:
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
         self.confirm_every_action = False
+        self.check_steps = False
         # The client's OS from session.create (macos, windows, linux); None
         # until a client names one: the brain's own OS (platforms.py).
         self.platform = None
@@ -312,10 +313,14 @@ class Session:
         confirm_every_action = data.get("confirm_every_action", False)
         if type(confirm_every_action) is not bool:
             raise ValueError("invalid confirm_every_action")
+        check_steps = data.get("check_steps", False)
+        if type(check_steps) is not bool:
+            raise ValueError("invalid check_steps")
         # Clients from before capture modes limited capture to the target app.
         # ("app" without a target app: the client captures nothing.)
         self.capture_mode = capture or ("app" if self.target_app else "screen")
         self.confirm_every_action = confirm_every_action
+        self.check_steps = check_steps
         if data.get("confirmations") is False and not self.confirm_every_action:
             self.confirmations = False
         platform = data.get("platform")
@@ -597,7 +602,7 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
-    def brain(self, provider=None, decider=None, planning=False, model=None):
+    def brain(self, provider=None, decider=None, planning=False, model=None, check_steps=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands)."""
         cfg = self.cfg
@@ -636,6 +641,7 @@ class Session:
                 platform=self.platform,
                 app_client=not self.local,
                 background=self.mode == "background",
+                check_steps=self.check_steps or check_steps,
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
                 draw="draw" in self.capabilities and not self.local,
@@ -693,7 +699,7 @@ class Session:
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, check_steps=False):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -704,7 +710,7 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if key is None and provider is None:
+        if key is None and provider is None and not (self.check_steps or check_steps):
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
@@ -715,7 +721,7 @@ class Session:
         previous = self.mode
         self.mode = mode or self.mode
         try:
-            b = self.brain(provider, decider, planning=True)
+            b = self.brain(provider, decider, planning=True, check_steps=check_steps)
         except Exception:
             self.mode = previous
             raise
@@ -1085,6 +1091,9 @@ class Session:
                 return dict(stopped=True)
             case "run_task":
                 args.pop("user", None)
+                check_steps = args.get("check_steps", False)
+                if type(check_steps) is not bool:
+                    raise ValueError("check_steps must be a boolean")
                 return await self.start(**args, user=False)  # an MCP client, not the user
             case "act":
                 self.idle()

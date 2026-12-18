@@ -135,6 +135,38 @@ def test_step_done_verification_and_timing_table():
     assert "obs" in table and "done" in table
 
 
+def test_checked_plan_verifies_each_action_before_continuing():
+    brain, _, backend, decider = make(
+        ['click 10 10\nclick 20 20\ndone "finished"\n'],
+        decider=FakeDecider({"risk": 0, "step_done": 0.9}),
+        dry_run=False,
+        check_steps=True,
+        early_done_threshold=None,
+        app_response_timeout_s=0.01,
+    )
+    result = asyncio.run(brain.run("click the first button, then the second"))
+    step_checks = [call for call in decider.calls if "step_done" in call["questions"]]
+    assert result.status == "done" and len(clicks(backend)) == 2
+    assert len(step_checks) == 3  # one per click and one for final completion
+
+
+def test_checked_plan_skips_remaining_streamed_actions_when_a_step_is_unclear():
+    brain, _, backend, decider = make(
+        ['click 10 10\nclick 20 20\ndone "finished"\n'],
+        decider=FakeDecider({"risk": 0, "step_done": 0}),
+        dry_run=False,
+        check_steps=True,
+        early_done_threshold=None,
+        max_turns=1,
+        app_response_timeout_s=0.01,
+    )
+    asyncio.run(brain.run("click the first button, then the second"))
+    assert len(clicks(backend)) == 1
+    assert "step not verified" in brain.confirmed[0]
+    assert all("skipped: the previous step was not verified" in line for line in brain.confirmed[1:])
+    assert len([call for call in decider.calls if "step_done" in call["questions"]]) == 1
+
+
 def test_no_commands_produces_feedback():
     brain, provider, backend, _ = make(["I think I should click.\n", 'done "ok"\n'])
     asyncio.run(brain.run("t"))

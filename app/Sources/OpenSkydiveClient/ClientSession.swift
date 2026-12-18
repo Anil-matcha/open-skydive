@@ -14,6 +14,8 @@ public struct SessionConfig {
     public var confirmations = true
     /// Ask before every computer action, including otherwise low-risk actions.
     public var confirmEveryAction = false
+    /// Verify each mutating action before the brain continues a multi-step task.
+    public var checkSteps = false
     /// How long the confirmation pill waits before answering no. The brain's
     /// countdown is a backstop (it keeps the request open longer); Settings
     /// picks this shorter one. 10 matches the old hard cap.
@@ -274,7 +276,8 @@ public final class ClientSession {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
                                    capture: config.captureMode, confirmations: config.confirmations,
-                                   confirmEveryAction: config.confirmEveryAction, capabilities: capabilities)
+                                   confirmEveryAction: config.confirmEveryAction, checkSteps: config.checkSteps,
+                                   capabilities: capabilities)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)

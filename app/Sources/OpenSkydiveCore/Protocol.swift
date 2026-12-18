@@ -116,12 +116,15 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     public var confirmations: Bool?
     /// true: require approval before every computer action.
     public var confirm_every_action: Bool?
+    /// true: verify every mutating step in a multi-step plan on the latest screen.
+    public var check_steps: Bool?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
 
     public init(client: String = OpenSkydive.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true, confirmEveryAction: Bool = false,
+                checkSteps: Bool = false,
                 capabilities: [String]? = OpenSkydive.capabilities) {
         self.client = client
         self.displays = displays
@@ -132,6 +135,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.capture = capture.rawValue
         self.confirmations = confirmations || confirmEveryAction ? nil : false
         self.confirm_every_action = confirmEveryAction ? true : nil
+        self.check_steps = checkSteps ? true : nil
         self.capabilities = capabilities
     }
 }

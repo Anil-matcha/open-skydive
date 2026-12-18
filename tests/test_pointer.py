@@ -592,3 +592,46 @@ def test_mcp_point_tool_quotes_the_instruction():
     assert "\n" not in line and "\r" not in line
     parsed = parse_line(line)
     assert parsed.verb == "point" and parsed.args["text"] == "Click Apply on dialog now"
+
+
+def test_mcp_typed_controls_dispatch_validated_command_lines():
+    from openskydive.mcp import build
+
+    class Bridge:
+        def __init__(self):
+            self.calls = []
+
+        async def call(self, op, **args):
+            self.calls.append((op, args))
+            return ["ok"]
+
+        async def close(self):
+            pass
+
+    bridge = Bridge()
+    server = build(bridge)
+
+    async def go():
+        inputs = [
+            ("openskydive_click", {"x": 12, "y": 34, "button": "right", "count": 2}),
+            ("openskydive_move_pointer", {"x": 1, "y": 2}),
+            ("openskydive_drag", {"x1": 1, "y1": 2, "x2": 3, "y2": 4}),
+            ("openskydive_type_text", {"text": 'hello "there"'}),
+            ("openskydive_press", {"keys": "ctrl+l"}),
+            ("openskydive_scroll", {"x": 4, "y": 5, "dx": 0, "dy": -10}),
+            ("openskydive_open_app", {"name": "Text Editor"}),
+            ("openskydive_close_app", {"name": "Text Editor"}),
+        ]
+        for name, args in inputs:
+            await server.call_tool(name, args)
+
+    asyncio.run(go())
+    assert all(op == "act" for op, _ in bridge.calls)
+    lines = [args["lines"][0] for _, args in bridge.calls]
+    parsed = [parse_line(line) for line in lines]
+    assert [command.verb for command in parsed] == ["click", "move", "drag", "type", "press", "scroll", "open", "close"]
+    assert parsed[0].args == {"x": 12, "y": 34, "button": "right", "count": 2}
+    assert parsed[3].args["text"] == 'hello "there"'
+    assert parsed[5].args == {"x": 4, "y": 5, "dx": 0, "dy": -10}
+    assert parsed[6].args["text"] == "Text Editor"
+    assert parsed[7].args["text"] == "Text Editor"

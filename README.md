@@ -50,10 +50,18 @@ The plan-based options only run the other tool's command line. Open Skydive neve
 openskydive doctor                                       # permissions, keys, models
 openskydive run --dry-run --text "open Safari and search for flights"
 openskydive run --live --text "scroll down"              # real input; asks first
+openskydive run --live --check-steps --text "find and open a settings page" # verify each action before continuing
 openskydive run --voice --provider claudecode:           # talk instead of type
 openskydive replay runs/                                 # timing table of the last run
 openskydive mcp                                          # let other agents use it
 ```
+
+The MCP server offers both `openskydive_act` (validated command lines) and
+typed controls such as `openskydive_click`, `openskydive_type_text`,
+`openskydive_press`, `openskydive_scroll`, and `openskydive_drag`. Each uses the
+same mode checks and safety gate. Set **Settings > Brain > Check each step in a
+multi-step task**, or pass `check_steps: true` to `openskydive_run_task`, to
+verify each action on the screen before the planner continues.
 
 The safety decision backend can be set with `--decider` or `decider` in
 `~/.config/openskydive/config.toml`:

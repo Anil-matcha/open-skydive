@@ -51,6 +51,10 @@ on one side and not here fails the tests.
   computer or drawing action. It overrides `confirmations: false`; hard-deny
   rules still apply. Dry-run reports that an action would ask without posting
   input.
+- `session.create.check_steps: true` makes the planner verify each mutating
+  step on the latest screen before it sends later steps from the same plan. If
+  the verifier cannot confirm a step, the rest of that plan is skipped and the
+  planner gets a chance to re-check the screen. Dry-run does not execute checks.
 - Full-screen capture is the default; Private mode binds to one app instance
   (pid plus start time) and fails closed (no window, no frame; a foreign frame
   or a reused pid stops capture for good).

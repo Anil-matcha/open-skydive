@@ -143,6 +143,8 @@ final class AppState: ObservableObject {
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     /// Ask before every computer action, even if it looks harmless.
     @Published var confirmEveryAction: Bool { didSet { defaults.set(confirmEveryAction, forKey: "confirmEveryAction"); captureChanged(oldValue != confirmEveryAction) } }
+    /// Verify the result of each action before continuing a multi-step plan.
+    @Published var checkPlanSteps: Bool { didSet { defaults.set(checkPlanSteps, forKey: "checkPlanSteps"); captureChanged(oldValue != checkPlanSteps) } }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -368,6 +370,7 @@ final class AppState: ObservableObject {
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         confirmEveryAction = d.bool(forKey: "confirmEveryAction")
+        checkPlanSteps = d.bool(forKey: "checkPlanSteps")
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
@@ -743,6 +746,7 @@ final class AppState: ObservableObject {
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
         cfg.confirmEveryAction = confirmEveryAction
+        cfg.checkSteps = checkPlanSteps
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance

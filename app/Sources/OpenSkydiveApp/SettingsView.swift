@@ -184,6 +184,13 @@ struct SettingsView: View {
                 Text("Run `openskydive bench live --modes planner --planner vendor:model --runs 3` once per model. The fixture task and its screenshots go to that model; results stay on this Mac.")
                     .font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
             }
+            Toggle(isOn: $state.checkPlanSteps) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Check each step in a multi-step task")
+                    Text("After each click, drag, key, text entry, scroll or app change, verify the screen before continuing. If unclear, stop and re-check. Dry-run only previews.")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
+            }
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")

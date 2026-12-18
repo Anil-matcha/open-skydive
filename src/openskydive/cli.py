@@ -759,6 +759,7 @@ async def _run_async(args, cfg: Config) -> int:
                 draw=not windows_voice,
                 dry_run=not live,
                 show_events=not args.quiet,
+                check_steps=getattr(args, "check_steps", False),
             ),
         )
 
@@ -1242,6 +1243,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-tap", action="store_true", help="disable the input monitor (dry-run only on Windows)")
     r.add_argument(
         "--no-confirm", action="store_true", help="never ask before sending, deleting, paying or entering credentials"
+    )
+    r.add_argument(
+        "--check-steps",
+        action="store_true",
+        help="in live mode, verify each mutating step on screen before continuing a multi-step task",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.set_defaults(func=cmd_run)

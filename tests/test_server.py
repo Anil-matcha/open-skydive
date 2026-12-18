@@ -356,7 +356,20 @@ def test_sdk_tools():
             create_connected_server_and_client_session(build(s)) as c,
         ):
             tools = (await c.list_tools()).tools
-            assert len(tools) == 9 and all(t.description and t.inputSchema for t in tools)
+            tool_names = {t.name for t in tools}
+            assert len(tools) == 17 and all(t.description and t.inputSchema for t in tools)
+            assert {
+                "openskydive_click",
+                "openskydive_move_pointer",
+                "openskydive_drag",
+                "openskydive_type_text",
+                "openskydive_press",
+                "openskydive_scroll",
+                "openskydive_open_app",
+                "openskydive_close_app",
+            } <= tool_names
+            run_task_schema = next(t.inputSchema for t in tools if t.name == "openskydive_run_task")
+            assert run_task_schema["properties"]["check_steps"]["type"] == "boolean"
             assert (await c.call_tool("openskydive_observe", {})).content[1].mimeType == "image/jpeg"
             assert (await c.call_tool("openskydive_set_mode", {"mode": "drive"})).isError
             q = dict(name="ok", kind="predicate", instructions="Ready?")

@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -148,10 +149,14 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         mode: Mode | None = None,
         provider: str | None = None,
         decider: str | None = None,
+        check_steps: bool = False,
     ) -> dict:
         """Start a task in `mode`, or in the app's current mode (Background by default; dry-run
-        without the app). Poll openskydive_task_status with task_id. Drive needs explicit app consent."""
-        return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
+        without the app). Set check_steps=true to verify each action before the plan continues; Dry-run only
+        previews and does not run step checks. Poll openskydive_task_status with task_id. Drive needs explicit app consent."""
+        return await bridge.call(
+            "run_task", text=text, mode=mode, provider=provider, decider=decider, check_steps=check_steps
+        )
 
     @m.tool()
     async def openskydive_task_status(id: int) -> dict:
@@ -167,6 +172,58 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
     async def openskydive_act(lines: list[str]) -> list[str]:
         """Run validated command lines in order through safety in the current mode. Coordinates are JPEG pixels."""
         return await bridge.call("act", lines=lines)
+
+    @m.tool()
+    async def openskydive_click(
+        x: int = Field(..., ge=0),
+        y: int = Field(..., ge=0),
+        button: Literal["left", "right", "middle"] = "left",
+        count: int = Field(1, ge=1, le=3),
+    ) -> list[str]:
+        """Click JPEG pixel coordinates through the same safety gate as openskydive_act."""
+        line = f"click {x} {y} {button}" + (f" x{count}" if count > 1 else "")
+        return await bridge.call("act", lines=[line])
+
+    @m.tool()
+    async def openskydive_move_pointer(x: int = Field(..., ge=0), y: int = Field(..., ge=0)) -> list[str]:
+        """Move the pointer to JPEG pixel coordinates through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"move {x} {y}"])
+
+    @m.tool()
+    async def openskydive_drag(
+        x1: int = Field(..., ge=0), y1: int = Field(..., ge=0), x2: int = Field(..., ge=0), y2: int = Field(..., ge=0)
+    ) -> list[str]:
+        """Drag between JPEG pixel coordinates through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"drag {x1} {y1} {x2} {y2}"])
+
+    @m.tool()
+    async def openskydive_type_text(text: str) -> list[str]:
+        """Type text through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"type {quote(text)}"])
+
+    @m.tool()
+    async def openskydive_press(keys: str) -> list[str]:
+        """Press one key or a key combination such as `ctrl+l` or `enter`."""
+        if len(keys) > 64 or not re.fullmatch(r"[A-Za-z0-9_+]+", keys):
+            raise ValueError("keys must be one key or a `+`-joined key combination")
+        return await bridge.call("act", lines=[f"press {keys}"])
+
+    @m.tool()
+    async def openskydive_scroll(
+        x: int = Field(..., ge=0), y: int = Field(..., ge=0), dx: int = 0, dy: int = 0
+    ) -> list[str]:
+        """Scroll at JPEG pixel coordinates through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"scroll {x} {y} {dx} {dy}"])
+
+    @m.tool()
+    async def openskydive_open_app(name: str) -> list[str]:
+        """Open a supported app through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"open {quote(name)}"])
+
+    @m.tool()
+    async def openskydive_close_app(name: str) -> list[str]:
+        """Close an app through the normal safety and mode checks."""
+        return await bridge.call("act", lines=[f"close {quote(name)}"])
 
     @m.tool()
     async def openskydive_point(instruction: str) -> list[str]:
