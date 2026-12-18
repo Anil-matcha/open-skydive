@@ -10,7 +10,6 @@ import ctypes
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 from ctypes import wintypes
@@ -226,7 +225,6 @@ def open_windows_app(name: str) -> None:
         "explorer": "explorer.exe",
     }
     canonical = app_name.casefold()
-    exe = apps.get(canonical)
     canonical = {
         "whats app": "whatsapp",
         "what's app": "whatsapp",
@@ -237,6 +235,7 @@ def open_windows_app(name: str) -> None:
         "vs code": "visual studio code",
         "vscode": "visual studio code",
     }.get(canonical, canonical)
+    exe = apps.get(canonical)
     if canonical == "whatsapp":
         # AppsFolder activation can leave the Store app hidden in the
         # notification area. Its bare protocol restores the main window.
@@ -264,11 +263,6 @@ def open_windows_app(name: str) -> None:
         if shortcut is not None:
             os.startfile(str(shortcut))  # type: ignore[attr-defined]  # Windows shell opens this installed shortcut.
             return
-        exe = app_name if canonical.endswith(".exe") else f"{app_name}.exe"
-    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    candidate = system_root / ("explorer.exe" if exe == "explorer.exe" else "System32/" + exe)
-    path = str(candidate) if candidate.is_file() else shutil.which(exe)
-    if path is None:
         try:
             app_id = packaged_apps().get(canonical)
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -276,8 +270,14 @@ def open_windows_app(name: str) -> None:
         if app_id:
             os.startfile("shell:AppsFolder\\" + app_id)
             return
+        # Never fall back to PATH or the current directory: an arbitrary name
+        # must not be able to start a shell or a planted executable.
         raise FileNotFoundError(f"could not find app {app_name!r}; use its exact Start-menu name")
-    subprocess.Popen([path], shell=False, close_fds=True)
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    candidate = system_root / ("explorer.exe" if exe == "explorer.exe" else "System32/" + exe)
+    if not candidate.is_file():
+        raise FileNotFoundError(f"could not find app {app_name!r}")
+    subprocess.Popen([str(candidate)], shell=False, close_fds=True)
 
 
 def close_windows_app(name: str) -> None:
@@ -310,6 +310,8 @@ def close_windows_app(name: str) -> None:
         "whats app": {"whatsapp.exe", "whatsapp.root.exe"},
     }
     expected = aliases.get(app_name.casefold(), set())
+    if not expected:
+        raise ValueError(f"close does not support {app_name!r}")
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -329,6 +331,14 @@ def close_windows_app(name: str) -> None:
     user32.IsWindowVisible.restype = wintypes.BOOL
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
     user32.PostMessageW.restype = wintypes.BOOL
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClassNameW.restype = ctypes.c_int
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
 
     def process_name(hwnd) -> str:
         pid = wintypes.DWORD()
@@ -359,18 +369,20 @@ def close_windows_app(name: str) -> None:
         image = process_name(hwnd)
         if image == "explorer.exe":
             cls = ctypes.create_unicode_buffer(128)
-            user32.GetClassNameW(wintypes.HWND(hwnd), cls, len(cls))
+            user32.GetClassNameW(hwnd, cls, len(cls))
             if cls.value not in {"CabinetWClass", "ExploreWClass"}:
                 return True
-        if image in (expected or {app_name.casefold().removesuffix(".exe") + ".exe"}):
+        if image in expected:
             matches.append(hwnd)
-            return False
         return True
 
     user32.EnumWindows(callback_type(visit), 0)
     if not matches:
         raise FileNotFoundError(f"no visible {app_name!r} window was found")
-    if not user32.PostMessageW(matches[0], 0x0010, 0, 0):  # WM_CLOSE preserves save prompts.
+    # Prefer the window the user is looking at when the app has several.
+    foreground = user32.GetForegroundWindow()
+    target = foreground if foreground in matches else matches[0]
+    if not user32.PostMessageW(target, 0x0010, 0, 0):  # WM_CLOSE preserves save prompts.
         raise ctypes.WinError(ctypes.get_last_error())
 
 

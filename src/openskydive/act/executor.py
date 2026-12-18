@@ -49,11 +49,11 @@ class Executor:
 
                 try:
                     if cmd.verb == "open":
-                        open_windows_app(cmd.args["text"])
+                        await asyncio.to_thread(open_windows_app, cmd.args["text"])
                         if wait_for_app:
                             await asyncio.sleep(0.8)
                     else:
-                        close_windows_app(cmd.args["text"])
+                        await asyncio.to_thread(close_windows_app, cmd.args["text"])
                 except Exception as exc:
                     res.error = str(exc)
                 else:
