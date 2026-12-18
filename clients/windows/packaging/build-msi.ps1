@@ -45,6 +45,24 @@ Remove-Item Env:RUSTFLAGS
 Copy-Item (Join-Path $Root "clients\target\release\openskydive-windows.exe") (Join-Path $Stage "bin")
 Copy-Item (Join-Path $Root "clients\target\release\openskydive-desktop.exe") (Join-Path $Stage "bin")
 
+# Keep the user-facing Windows app in the installer. A previous release was
+# built with only the command-line client, which left the installed app with no
+# Start Menu launcher.
+$DesktopExe = Join-Path $Stage "bin\openskydive-desktop.exe"
+$WindowsExe = Join-Path $Stage "bin\openskydive-windows.exe"
+foreach ($RequiredExe in @($DesktopExe, $WindowsExe)) {
+  if (-not (Test-Path -LiteralPath $RequiredExe -PathType Leaf)) {
+    throw "required Windows application is missing from MSI staging: $RequiredExe"
+  }
+  if ((Get-Item -LiteralPath $RequiredExe).Length -eq 0) {
+    throw "required Windows application is empty in MSI staging: $RequiredExe"
+  }
+}
+$Wxs = Get-Content (Join-Path $Here "OpenSkydive.wxs") -Raw
+if ($Wxs -notmatch 'Target="\[INSTALLFOLDER\]bin\\openskydive-desktop\.exe"') {
+  throw "MSI Start Menu shortcut does not target the staged desktop application"
+}
+
 Write-Host "2/4 standalone Python, checked"
 $Archive = Join-Path $Out "python.tar.gz"
 Invoke-WebRequest -Uri $PythonUrl -OutFile $Archive -UseBasicParsing
