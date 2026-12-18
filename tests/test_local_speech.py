@@ -196,11 +196,12 @@ def test_language_prefers_explicit_user_language_then_system_locale(monkeypatch)
     monkeypatch.setenv("LANG", "fr_FR.UTF-8")
     assert speech.language(("en", "de", "fr")) == "de"
     monkeypatch.delenv("OPENSKYDIVE_SPEECH_LANGUAGE")
+    monkeypatch.setattr(speech.sys, "platform", "linux")
     assert speech.language(("en", "fr")) == "fr"
     monkeypatch.setattr(speech.sys, "platform", "darwin")
-    locale = types.SimpleNamespace(preferredLanguages=lambda: [])
+    locale = types.SimpleNamespace(preferredLanguages=lambda: ["de-DE"])
     monkeypatch.setitem(sys.modules, "Foundation", types.SimpleNamespace(NSLocale=locale))
-    assert speech.language(("en", "de")) == "en"
+    assert speech.language(("en", "de")) == "de"
 
 
 def test_model_transcription_resamples_and_selects_supported_language(monkeypatch, tmp_path):
