@@ -396,3 +396,9 @@ def test_deepseek_stt_refuses_audio_over_its_cap_before_sending(monkeypatch):
 
     asyncio.run(run())
     assert len(seen) == 1, "the long one never left the Mac"
+
+
+def test_speech_model_command_has_a_handler():
+    from openskydive.cli import cmd_speech_model
+
+    assert build_parser().parse_args(["speech-model", "status"]).func is cmd_speech_model

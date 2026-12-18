@@ -1316,6 +1316,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
     speech = sub.add_parser("speech-model", help="download, inspect or remove on-device speech models")
+    speech.set_defaults(func=cmd_speech_model)
     speech_sub = speech.add_subparsers(dest="speech_action", required=True)
     speech_sub.add_parser("status", help="show whether speech models are installed")
     for action in ("install", "remove"):
