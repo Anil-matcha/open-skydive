@@ -64,6 +64,17 @@ _ENV_NAMES = {
     "XDG_DATA_HOME",
     "CLAUDE_CONFIG_DIR",
     "__CF_USER_TEXT_ENCODING",
+    # Native Windows process startup, networking (Bun needs SYSTEMROOT) and the
+    # Claude account lookup need these. They hold paths, not credentials.
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
 }
 _API_KEY_PREFIXES = ("ANTHROPIC_", "OPENAI_", "GEMINI_")
 
@@ -75,10 +86,12 @@ def find_claude(env: dict[str, str] | None = None, home: Path | None = None) -> 
     if override:
         return trusted_executable(override)
     dirs = _candidate_dirs(home) + _path_dirs(env)
+    names = ("claude.exe", "claude") if os.name == "nt" else ("claude",)
     for d in dirs:
-        hit = trusted_executable(Path(d) / "claude")
-        if hit:
-            return hit
+        for name in names:
+            hit = trusted_executable(Path(d) / name)
+            if hit:
+                return hit
     return None
 
 

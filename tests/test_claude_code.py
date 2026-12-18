@@ -12,6 +12,21 @@ def test_child_env_drops_api_keys():
     assert env["PATH"] == "/bin" and "ANTHROPIC_API_KEY" not in env and "OPENAI_API_KEY" not in env and "FOO" not in env
 
 
+def test_child_env_keeps_windows_startup_vars():
+    env = cc.child_env({"SYSTEMROOT": r"C:\Windows", "USERPROFILE": r"C:\Users\u", "ANTHROPIC_API_KEY": "sk-x"})
+    assert env["SYSTEMROOT"] == r"C:\Windows" and env["USERPROFILE"] == r"C:\Users\u"
+    assert "ANTHROPIC_API_KEY" not in env
+
+
+def test_find_claude_finds_exe_on_windows(tmp_path, monkeypatch):
+    exe = tmp_path / "claude.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(cc.os, "name", "nt")
+    monkeypatch.setattr(cc, "_candidate_dirs", lambda home: [str(tmp_path)])
+    monkeypatch.setattr(cc, "trusted_executable", lambda p: str(p) if str(p).endswith(".exe") and p.exists() else None)
+    assert cc.find_claude(env={"PATH": ""}, home=tmp_path) == str(exe)
+
+
 def test_argv_is_locked_down():
     argv = cc.build_argv("/x/claude", "sonnet", "sys")
     assert argv[:2] == ["/x/claude", "-p"]
