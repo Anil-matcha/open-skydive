@@ -12,6 +12,8 @@
 
 Open Skydive is an open-source voice-and-screen agent. It watches your screen, listens to you (or reads what you type), and drives the mouse and keyboard to get the job done. It works with the model you already have: an API key from OpenAI, Anthropic, Google, OpenRouter or DeepSeek, a model running on your own machine, or your existing **ChatGPT** or **Claude** subscription through the Codex and Claude Code command-line tools, with no API key at all.
 
+> **Also from the same maker: [Suparagent](https://github.com/Anil-matcha/suparagent)**, a free, open-source Grok bot alternative. A workspace for AI coworkers: create named agents, give each a job and workspace, and keep conversations, memory, routines and approvals in one place. Any model, no restrictions, desktop app or self-hosted. [Try it at suparagent.ai](https://suparagent.ai).
+
 ## Install
 
 macOS 14 or later, Apple silicon.
