@@ -1,6 +1,7 @@
 """Offline tests for the local speech model catalog and installer."""
 
 import asyncio
+import array
 import hashlib
 import sys
 import types
@@ -203,9 +204,38 @@ def test_language_prefers_explicit_user_language_then_system_locale(monkeypatch)
 
 
 def test_model_transcription_resamples_and_selects_supported_language(monkeypatch, tmp_path):
-    np = pytest.importorskip("numpy")
     setup_model(monkeypatch, tmp_path, languages=("en", "es"))
     calls = []
+
+    class Samples(list):
+        def astype(self, _dtype):
+            return self
+
+        def __mul__(self, value):
+            return Samples(item * value for item in self)
+
+        def __truediv__(self, value):
+            return Samples(item / value for item in self)
+
+    class Numpy:
+        int16 = "int16"
+        float32 = float
+
+        @staticmethod
+        def frombuffer(pcm, _dtype):
+            values = array.array("h")
+            values.frombytes(pcm)
+            return Samples(values)
+
+        @staticmethod
+        def arange(size):
+            return Samples(range(size))
+
+        @staticmethod
+        def interp(at, _xp, _fp):
+            return Samples([0] * len(at))
+
+    monkeypatch.setitem(sys.modules, "numpy", Numpy)
 
     class Options:
         intra_op_num_threads = None
@@ -226,7 +256,7 @@ def test_model_transcription_resamples_and_selects_supported_language(monkeypatc
     assert instance.transcribe(b"\x00\x00" * 1600, 16000, "unsupported") == "recognized words"
     assert calls[1][1]["language"] == "en"
     assert instance.transcribe(b"\x00\x00" * 100, 16000) == ""
-    assert np is instance.np
+    assert instance.np is Numpy
 
 
 def test_local_transcription_async_warm_and_transcribe(monkeypatch):
