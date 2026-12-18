@@ -167,3 +167,57 @@ def test_backend_factory_selects_by_platform():
 
     assert isinstance(make_input_backend(False), DryRunBackend)
     assert isinstance(make_input_backend(True), WindowsBackend)
+
+
+@pytest.fixture
+def app_launch(monkeypatch, tmp_path):
+    """Stub every launch path; tests assert which one open_windows_app took."""
+    from openskydive.act import windows as W
+
+    (tmp_path / "System32").mkdir()
+    (tmp_path / "System32" / "notepad.exe").write_text("")
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.setenv("ProgramData", str(tmp_path / "pd"))
+    launched: list = []
+    monkeypatch.setattr(W.os, "startfile", launched.append, raising=False)
+    monkeypatch.setattr(W.subprocess, "Popen", lambda argv, **kw: launched.append(argv))
+    monkeypatch.setattr(W, "packaged_apps", lambda: {"spotify": "Spotify_x!App"})
+    return W, launched
+
+
+def test_open_known_app_launches_system32_executable(app_launch, tmp_path):
+    W, launched = app_launch
+    W.open_windows_app("Notepad")
+    assert launched == [[str(tmp_path / "System32" / "notepad.exe")]]
+
+
+def test_open_unknown_name_never_falls_back_to_path(app_launch, monkeypatch):
+    W, launched = app_launch
+    monkeypatch.setattr("shutil.which", lambda _n: pytest.fail("PATH must not be searched"), raising=False)
+    for name in ("powershell", "cmd", "regedit"):
+        with pytest.raises(FileNotFoundError):
+            W.open_windows_app(name)
+    assert launched == []
+
+
+def test_open_store_app_uses_apps_folder(app_launch):
+    W, launched = app_launch
+    W.open_windows_app("Spotify")
+    assert launched == ["shell:AppsFolder\\Spotify_x!App"]
+
+
+def test_open_alias_resolves_before_lookup(app_launch, monkeypatch):
+    W, launched = app_launch
+    monkeypatch.setattr(W, "packaged_apps", lambda: {"google chrome": "Chrome_x!App"})
+    W.open_windows_app("chrome")
+    assert launched == ["shell:AppsFolder\\Chrome_x!App"]
+
+
+def test_open_rejects_paths_and_close_rejects_unknown_names():
+    from openskydive.act import windows as W
+
+    with pytest.raises(ValueError):
+        W.open_windows_app(r"C:\Windows\System32\cmd.exe")
+    with pytest.raises(ValueError):
+        W.close_windows_app("explorer-but-not-really")
