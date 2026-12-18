@@ -48,7 +48,7 @@ impl AppLauncher for WinAppLauncher {
 fn find_start_menu_shortcut(name: &str) -> Option<PathBuf> {
     let roots = ["APPDATA", "ProgramData"]
         .into_iter()
-        .filter_map(|key| std::env::var_os(key))
+        .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .map(|root| {
             root.join("Microsoft")
