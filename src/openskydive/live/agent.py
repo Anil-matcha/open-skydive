@@ -43,6 +43,7 @@ Tools:
     open "Notepad"     for Windows app launches (supports Notepad, Calculator, Paint)
     close "Notepad"    ask a matching Windows app window to close
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); OpenSkydive locates it. A ref from find (@t1) also works. Never write pixel coordinates.
+  If a click does not change the screen, do not repeat that same click more than twice; check the screen or tell the user what is blocking it.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
@@ -60,7 +61,7 @@ If a tool fails, fix it or tell the user in a few words. If the user corrects yo
 TOOLS = [
     ToolSpec(
         "act",
-        'Run OpenSkydive command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
+        'Run OpenSkydive command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates. Repeating an unchanged single click more than twice is stopped.',
         {
             "type": "object",
             "properties": {
@@ -258,6 +259,15 @@ class LiveAgent:
         self.audio_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=500)
         self.act_lock = asyncio.Lock()
         self.last_act_t: float | None = None
+        # Live models can issue the same click in separate tool calls when a
+        # result is delayed. Let two attempts through, then stop a third copy
+        # while the screen is unchanged. Explicit double/multi-click commands
+        # remain under the user's direct control.
+        self._act_call_seq = 0
+        self._repeat_click: tuple[int, int, str] | None = None
+        self._repeat_click_count = 0
+        self._repeat_click_changes: int | None = None
+        self._repeat_click_call = -1
         self.agent_text = ""
         self.user_text = ""
         self.closed = False
@@ -482,6 +492,19 @@ class LiveAgent:
         )
         return {"ok": True, "found": True, "ref": self._ref(f), "label": f.label, "via": f.via}
 
+    async def _refresh_ref(self, key: str) -> Found | None:
+        found = self.refs.get(key)
+        if found is None:
+            return None
+        if not found.target:
+            return found
+        refreshed = await self.resolver.find(found.target, wait_s=0.6)
+        if refreshed is None:
+            self.refs.pop(key, None)
+            return None
+        self.refs[key] = refreshed
+        return refreshed
+
     async def _resolve_refs(self, line: str) -> tuple[str | None, str | None]:
         """Replace @"target" / @tN outside quoted strings with coordinates."""
         out: list[str] = []
@@ -512,9 +535,10 @@ class LiveAgent:
                             return None, f"could not find {desc!r} on screen"
                         self._ref(f)
                     else:
-                        f = self.refs.get(m.group(3))
+                        key = m.group(3)
+                        f = await self._refresh_ref(key)
                         if f is None:
-                            return None, f"unknown ref {m.group(3)}"
+                            return None, f"could not refresh target ref {key}; find it again"
                     out.append(f"{f.x} {f.y}")
                     i = m.end()
                     continue
@@ -527,8 +551,6 @@ class LiveAgent:
         resolved, err = await self._resolve_refs(line)
         if err or resolved is None:
             return None, err
-        if resolved != line:
-            return resolved, None
         frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):
@@ -537,9 +559,18 @@ class LiveAgent:
             return None, f"not a command: {line!r}"
         if p.verb in POINTER:
             x, y = p.args.get("x", p.args.get("x1")), p.args.get("y", p.args.get("y1"))
-            near = any(
-                abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX for f in self.refs.values()
-            )
+            near = resolved != line
+            if not near:
+                nearby = [
+                    key
+                    for key, f in self.refs.items()
+                    if abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX
+                ]
+                for key in nearby:
+                    f = await self._refresh_ref(key)
+                    if f and abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX:
+                        near = True
+                        break
             if not near:
                 return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
         return resolved, None
@@ -551,14 +582,46 @@ class LiveAgent:
             return {"ok": False, "error": "no lines"}
         done: list[str] = []
         async with self.act_lock:
+            self._act_call_seq += 1
+            call_seq = self._act_call_seq
             for line in lines[:12]:
                 resolved, err = await self._resolve_line(line.strip())
                 if err:
                     return {"ok": False, "done": done, "error": err}
+                frame = self.s.ring.newest()
+                parsed = parse_line(
+                    resolved, width=frame.width if frame else None, height=frame.height if frame else None
+                )
+                signature = None
+                if isinstance(parsed, Command) and parsed.verb == "click" and parsed.args.get("count", 1) == 1:
+                    signature = (parsed.args["x"], parsed.args["y"], parsed.args.get("button", "left"))
+                if signature is not None and self._repeat_click == signature:
+                    changes = getattr(self.s.ring, "changes", None)
+                    same_call = self._repeat_click_call == call_seq
+                    unchanged = changes is None or changes == self._repeat_click_changes
+                    repeated = (self._repeat_click_count + 1) if not same_call and unchanged else 1
+                    if repeated >= 3:
+                        status = f"{resolved} (skipped: the same click ran twice without a screen change)"
+                        done.append(status)
+                        self._repeat_click_count = repeated
+                        self._repeat_click_call = call_seq
+                        return {"ok": False, "done": done, "error": status}
+                else:
+                    repeated = 1 if signature is not None else 0
                 out = await self.s.live_act([resolved])
                 status = out[-1] if out else "no result"
                 done.append(status)
                 self.last_act_t = self.s.clock.now()
+                if signature is not None and not act_failed(status):
+                    self._repeat_click = signature
+                    self._repeat_click_count = repeated
+                    self._repeat_click_changes = getattr(self.s.ring, "changes", None)
+                    self._repeat_click_call = call_seq
+                else:
+                    self._repeat_click = None
+                    self._repeat_click_count = 0
+                    self._repeat_click_changes = None
+                    self._repeat_click_call = call_seq
                 if act_failed(status):
                     return {"ok": False, "done": done, "error": status}
         return {"ok": True, "done": done}

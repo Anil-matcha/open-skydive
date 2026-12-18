@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
-from ..commands import POINTER, Command, parse_line
+from ..commands import Command, parse_line
 from ..elements import ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
@@ -117,6 +117,7 @@ class Found:
     ms: float
     score: float = 1.0
     role: str = ""
+    target: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
@@ -169,6 +170,13 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     if best < threshold:
         return None
     if ordinal is None:
+        tied = [c for score, c in scored if abs(score - best) < 1e-9]
+        centers = {(int(c.get("x", 0) + c.get("w", 0) / 2), int(c.get("y", 0) + c.get("h", 0) / 2)) for c in tied}
+        if len(centers) > 1:
+            # Equal matches at different locations are ambiguous. Let the
+            # chooser or visual grounder resolve them instead of picking the
+            # first control in reading order.
+            return None
         s, c = max(scored, key=lambda sc: (sc[0], -sc[1].get("y", 0)))
         return c, s
     # Ordinals: among good matches, keep the most common role (rows of
@@ -239,7 +247,13 @@ class ProviderGrounder:
                 p = grid_to_frame(p, frame.width, frame.height) if isinstance(p, Command) else p
             else:
                 p = parse_line(line, width=frame.width, height=frame.height)
-            if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
+            if (
+                isinstance(p, Command)
+                and p.verb == "click"
+                and p.args.get("count", 1) == 1
+                and p.args.get("button", "left") == "left"
+                and "x" in p.args
+            ):
                 return int(p.args["x"]), int(p.args["y"])
         return None
 
@@ -270,7 +284,7 @@ class Resolver:
         self.max_choices = max_choices
         self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
 
-    def _found(self, c: dict, via: str, t0: float, score: float) -> Found:
+    def _found(self, c: dict, target: str, via: str, t0: float, score: float) -> Found:
         return Found(
             int(c["x"] + c["w"] / 2),
             int(c["y"] + c["h"] / 2),
@@ -279,7 +293,21 @@ class Resolver:
             (time.perf_counter() - t0) * 1000,
             score,
             c.get("role", ""),
+            target,
         )
+
+    @staticmethod
+    def _visible(c: dict, frame: Frame | None) -> bool:
+        try:
+            x, y, w, h = (float(c[k]) for k in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            return False
+        if w <= 0 or h <= 0:
+            return False
+        if frame is None:
+            return x >= 0 and y >= 0
+        cx, cy = x + w / 2, y + h / 2
+        return 0 <= cx < frame.width and 0 <= cy < frame.height
 
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:
         from ..decide.base import Question
@@ -338,11 +366,13 @@ class Resolver:
             cands = await self.ax_query()
             if cands is None:  # client cannot answer AX queries
                 break
+            frame = self.frame()
+            cands = [c for c in cands if self._visible(c, frame)]
             m = match_ax(target, cands)
             if m:
                 c, s = m
                 self.stats["ax"] += 1
-                return self._found(c, "ax", t0, s)
+                return self._found(c, target, "ax", t0, s)
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
@@ -351,7 +381,7 @@ class Resolver:
             c = await self._choose(target, cands)
             if c is not None:
                 self.stats["ax_choice"] += 1
-                return self._found(c, "ax+choice", t0, 0.8)
+                return self._found(c, target, "ax+choice", t0, 0.8)
         frame = self.frame()
         if self.grounder is not None and frame is not None:
             try:
@@ -361,7 +391,13 @@ class Resolver:
             if pt:
                 self.stats["grounder"] += 1
                 return Found(
-                    pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7
+                    pt[0],
+                    pt[1],
+                    target,
+                    f"grounder:{self.grounder.name}",
+                    (time.perf_counter() - t0) * 1000,
+                    0.7,
+                    target=target,
                 )
         self.stats["miss"] += 1
         return None
