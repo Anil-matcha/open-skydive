@@ -1,12 +1,16 @@
 """Offline regressions for FixtureApp benchmark setup (no Mac, capture, or input)."""
 
 import asyncio
+import array
+import wave
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from openskydive import bench_live
+from openskydive.audio import write_wav
 from openskydive.commands import Command, parse_all
 from openskydive.config import Config
 
@@ -145,3 +149,86 @@ def test_bench_picks_bundled_native_client_or_override(monkeypatch, tmp_path, ov
     monkeypatch.setattr(bench_live, "Bench", bench)
     with pytest.raises(NativeClientSelected):
         asyncio.run(bench_live.bench_live(args, Config()))
+
+
+def test_audio_helpers_make_and_validate_wav_without_macos_tools(monkeypatch, tmp_path):
+    calls = []
+
+    def run(args, check):
+        calls.append(args)
+        if args[0] == "say":
+            Path(args[args.index("-o") + 1]).write_bytes(b"aiff")
+        else:
+            write_wav(args[-1], b"\x00\x00" * 800, 24000)
+        assert check
+
+    monkeypatch.setattr(bench_live.subprocess, "run", run)
+    output = bench_live.make_wav("spoken words", tmp_path / "request.wav")
+    assert output.exists() and not output.with_suffix(".aiff").exists()
+    assert calls[0][:3] == ["say", "-o", str(tmp_path / "request.aiff")]
+    assert bench_live.read_wav(output) == (b"\x00\x00" * 800, 24000)
+
+    invalid = tmp_path / "stereo.wav"
+    with wave.open(str(invalid), "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(24000)
+        wav.writeframes(b"\x00\x00" * 4)
+    with pytest.raises(ValueError, match="16-bit mono WAV"):
+        bench_live.read_wav(invalid)
+
+
+def test_voiced_span_handles_silence_edges_and_audio_with_no_voice():
+    pcm = array.array("h", [0] * 100 + [4000] * 100 + [0] * 100).tobytes()
+    assert bench_live.voiced_span(pcm, 5000, threshold_db=-30) == (0.02, 0.04)
+    silence = array.array("h", [0] * 50).tobytes()
+    assert bench_live.voiced_span(silence, 5000) == (0.0, 0.01)
+
+
+def test_counting_decider_and_bench_cost_account_for_screenshots():
+    class Inner:
+        name = "fake-decider"
+
+        async def decide(self, questions, **kwargs):
+            return questions + kwargs.get("extra", [])
+
+    counter = {"calls": 0, "images": 0}
+    wrapped = bench_live.CountingDecider(Inner(), counter)
+    assert wrapped.name == "fake-decider"
+    assert asyncio.run(wrapped.decide(["answer"], images=[1, 2])) == ["answer"]
+    assert counter == {"calls": 1, "images": 2}
+    assert bench_live.decision_cost(counter) == pytest.approx(0.00035)
+
+
+def test_bench_result_table_formats_empty_and_multiple_modes():
+    assert bench_live.median([None, 7, 3]) == 5
+    assert bench_live.median([None]) is None
+    assert bench_live._fmt(None) == "-" and bench_live._fmt(1.234, 2) == "1.23"
+    result = bench_live.RunResult("live", 1, ok=True, end_to_first_ms=125, guard_passed=3, guard_blocked=1)
+    text = bench_live.table([result, bench_live.RunResult("planner", 2)])
+    assert "| live | planner |" in text
+    assert "1/1" in text and "0/1" in text and "125" in text
+    assert "Frames checked by the guard (total) | 4 | 0 |" in text
+
+
+def test_live_bench_reports_missing_build_products(tmp_path):
+    args = SimpleNamespace(openskydive=tmp_path / "missing-client", fixture=tmp_path / "missing-fixture", out_dir=None)
+    assert asyncio.run(bench_live.bench_live(args, Config())) == 2
+
+
+def test_guard_watchdog_stops_the_session_once():
+    class Guard:
+        def held_too_long(self):
+            return True
+
+    class Session:
+        guard_stopped = False
+        stopped = 0
+
+        async def stop_for_guard(self):
+            self.stopped += 1
+
+    session = Session()
+    asyncio.run(bench_live.guard_watchdog(session, Guard()))
+    asyncio.run(bench_live.guard_watchdog(session, Guard()))
+    assert session.guard_stopped and session.stopped == 1
