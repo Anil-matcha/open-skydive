@@ -33,6 +33,7 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
     "dashscope": ["DASHSCOPE_API_KEY"],
+    "cloudflare": ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AUTH_TOKEN"],
     # Bearer key of a dexter-server started with DEXTER_SERVER_KEY (optional).
     "dexter": ["OPENSKYDIVE_DEXTER_KEY"],
 }
@@ -44,6 +45,7 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "openrouter": "https://openrouter.ai/api/v1",
     "deepseek": "https://api.deepseek.com",
     "vercel": "https://ai-gateway.vercel.sh/v1",
+    "cloudflare": "https://api.cloudflare.com/client/v4",
     "ollama": "http://localhost:11434/v1",
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",

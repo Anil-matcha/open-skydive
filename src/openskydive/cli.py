@@ -87,6 +87,7 @@ def _key_vendor(spec: str) -> str | None:
         "gemini-decision": "gemini",
         "gemini": "gemini",
         "jev": "typesafe",
+        "clef": "cloudflare",
         "claude": "anthropic",
         "google": "gemini",
         "gemini-live": "gemini",
@@ -1220,7 +1221,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
     r.add_argument(
         "--decider",
-        help="local | openai:gpt-6-luna | gemini-decision[:model] | structured:<provider> | jev | nemotron[:model]",
+        help="local | openai:gpt-6-luna | gemini-decision[:model] | structured:<provider> | jev | clef[:model] | nemotron[:model]",
     )
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
