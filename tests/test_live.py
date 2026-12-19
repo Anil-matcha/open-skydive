@@ -817,7 +817,7 @@ def test_live_start_missing_key_emits_error_without_dropping_session(monkeypatch
             try:
                 return next(self._messages)
             except StopIteration:
-                raise StopAsyncIteration
+                raise StopAsyncIteration from None
 
     ws = FakeWS(
         [
