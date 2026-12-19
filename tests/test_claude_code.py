@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+import types
 
 from openskydive.providers import claude_code as cc
 from openskydive.providers import get_provider
@@ -21,7 +22,8 @@ def test_child_env_keeps_windows_startup_vars():
 def test_find_claude_finds_exe_on_windows(tmp_path, monkeypatch):
     exe = tmp_path / "claude.exe"
     exe.write_bytes(b"")
-    monkeypatch.setattr(cc.os, "name", "nt")
+    # Fake only the module's view of the OS: setting the real os.name breaks pathlib.
+    monkeypatch.setattr(cc, "os", types.SimpleNamespace(name="nt", environ={}, pathsep=";"))
     monkeypatch.setattr(cc, "_candidate_dirs", lambda home: [str(tmp_path)])
     monkeypatch.setattr(cc, "trusted_executable", lambda p: str(p) if str(p).endswith(".exe") and p.exists() else None)
     assert cc.find_claude(env={"PATH": ""}, home=tmp_path) == str(exe)
