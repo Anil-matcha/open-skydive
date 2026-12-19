@@ -28,12 +28,24 @@ use openskydive_windows::{CLIENT_NAME, win};
 
 const SECRET: &str = "fixture-secret-7f3a";
 
-fn enabled() -> bool {
+// The desktop client initializes COM, WinRT and process-wide DPI state once.
+// Give each test the same lifetime as a standalone client, even when libtest
+// runs the tests sequentially on different threads.
+fn run_in_desktop_process(test: &str) -> bool {
     if std::env::var("OPENSKYDIVE_WINDOWS_E2E").as_deref() != Ok("1") {
         eprintln!("skipped: set OPENSKYDIVE_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
         return false;
     }
-    true
+    if std::env::var("OPENSKYDIVE_DESKTOP_TEST").as_deref() == Ok(test) {
+        return true;
+    }
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env("OPENSKYDIVE_DESKTOP_TEST", test)
+        .status()
+        .expect("start isolated Windows test");
+    assert!(status.success(), "{test} failed in its desktop process: {status}");
+    false
 }
 
 fn repo() -> PathBuf {
@@ -181,7 +193,7 @@ fn values(nodes: &[AxNode], out: &mut Vec<String>) {
 
 #[test]
 fn private_background_session_types_and_presses_through_ui_automation() {
-    if !enabled() {
+    if !run_in_desktop_process("private_background_session_types_and_presses_through_ui_automation") {
         return;
     }
     let script = repo().join(".scratch").join("windows-e2e-script.txt");
@@ -305,7 +317,7 @@ fn private_background_session_types_and_presses_through_ui_automation() {
 
 #[test]
 fn full_screen_capture_sends_the_primary_display() {
-    if !enabled() {
+    if !run_in_desktop_process("full_screen_capture_sends_the_primary_display") {
         return;
     }
     if std::env::var("OPENSKYDIVE_WINDOWS_E2E_FULLSCREEN").as_deref() != Ok("1") {
@@ -313,10 +325,11 @@ fn full_screen_capture_sends_the_primary_display() {
         return;
     }
     win::init().unwrap();
-    let mut b = win::backends(None).unwrap();
-    let bounds = b.capture.display_bounds(1).unwrap();
+    // Exercise only capture here. UI Automation runs in the private-session test.
+    let mut capture = win::capture::WinCapture::new(None).unwrap();
+    let bounds = capture.display_bounds(1).unwrap();
     let plan = privacy::plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &[]).unwrap();
-    let f = b.capture.grab(1, &plan).unwrap();
+    let f = capture.grab(1, &plan).unwrap();
     assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
     assert_eq!(f.owner, None);
     assert!(f.width as f64 <= bounds[2] && f.width <= 1920 && f.height > 0);
@@ -324,7 +337,7 @@ fn full_screen_capture_sends_the_primary_display() {
 
 #[test]
 fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
-    if !enabled() {
+    if !run_in_desktop_process("the_hooks_see_the_users_escape_twice_and_ignore_the_agents") {
         return;
     }
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -369,7 +382,7 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
 /// this drives the real input backend directly on the runner's desktop.
 #[test]
 fn drive_holds_are_tracked_released_and_kept_on_the_target() {
-    if !enabled() {
+    if !run_in_desktop_process("drive_holds_are_tracked_released_and_kept_on_the_target") {
         return;
     }
     use openskydive_client_core::plan::PlannedEvent;
