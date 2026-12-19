@@ -1,12 +1,16 @@
 """~/.openskydive holds the brain's control socket, so it must stay private (0700)."""
 
 import os
+import sys
 
 import pytest
 
 import openskydive.server as server
 from openskydive.server import socket_path
 from openskydive.tasks import TaskStore
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits and groups only")
 
 
 def mode(path):
@@ -46,6 +50,7 @@ def test_brain_still_refuses_a_dir_others_could_write(home, unsafe, monkeypatch)
     assert mode(home / ".openskydive") == unsafe
 
 
+@posix_only
 def test_brain_starts_after_a_command_made_the_dir_under_umask_002(home, monkeypatch):
     """Debian, Ubuntu and Fedora log users in with umask 002 and a group only they are in.
     `speech-model install` then makes ~/.openskydive 0775 as a parent of the models
@@ -61,6 +66,7 @@ def test_brain_starts_after_a_command_made_the_dir_under_umask_002(home, monkeyp
     assert mode(home / ".openskydive") == 0o700
 
 
+@posix_only
 def test_brain_refuses_a_world_writable_dir_whatever_its_group(home, monkeypatch):
     monkeypatch.setattr(server, "is_private_group", lambda gid: True)
     (home / ".openskydive").mkdir()
