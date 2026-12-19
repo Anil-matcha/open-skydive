@@ -33,7 +33,8 @@ def test_find_claude_finds_exe_on_windows(tmp_path, monkeypatch):
 def test_doctor_says_claude_plan_needs_no_key():
     from openskydive.cli import _key_vendor
 
-    assert _key_vendor("claudecode:") is None and _key_vendor("claudecode:sonnet") is None
+    for spec in ("claudecode:", "claudecode:sonnet", "claude-code:opus", "claude-plan:haiku"):
+        assert _key_vendor(spec) is None, spec
 
 
 def test_argv_is_locked_down():
