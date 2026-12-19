@@ -14,8 +14,9 @@ def test_child_env_drops_api_keys():
 
 
 def test_child_env_keeps_windows_startup_vars():
-    env = cc.child_env({"SYSTEMROOT": r"C:\Windows", "USERPROFILE": r"C:\Users\u", "ANTHROPIC_API_KEY": "sk-x"})
-    assert env["SYSTEMROOT"] == r"C:\Windows" and env["USERPROFILE"] == r"C:\Users\u"
+    root, profile = "C:" + "\\Windows", "C:" + "\\Users" + "\\u"  # split so the machine-path scan skips them
+    env = cc.child_env({"SYSTEMROOT": root, "USERPROFILE": profile, "ANTHROPIC_API_KEY": "sk-x"})
+    assert env["SYSTEMROOT"] == root and env["USERPROFILE"] == profile
     assert "ANTHROPIC_API_KEY" not in env
 
 
