@@ -308,7 +308,12 @@ mod tests {
         let private = runner::parse_args(&["--private".to_string(), "gedit".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of gedit"));
         assert!(!disclosure(&full).contains("Drive mode"));
-        let drive = runner::parse_args(&["--mode", "drive", "--yes-drive"].map(String::from)).unwrap();
+        // Built, not parsed: parse_args refuses drive on Windows, where this test also runs.
+        let drive = Args {
+            mode: Mode::Drive,
+            drive_consent: true,
+            ..full.clone()
+        };
         assert!(disclosure(&drive).contains("moves your pointer and types"));
         assert!(
             require_monitor(Mode::Drive, None)
