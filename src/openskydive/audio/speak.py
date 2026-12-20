@@ -141,40 +141,43 @@ RESULT = re.compile(r"^Result: (\w+) ?(.*)$")
 REQUESTED_OPEN = re.compile(r'^Requested open "(.+)"')
 
 # Voice-loop prompts: read as written (None), or replaced with a shorter phrase.
+# Progress lines and ignored background speech stay silent.
 PROMPTS = [
-    (re.compile(r"^Missing details\."), None),
-    (re.compile(r"^Incomplete command, please repeat the full request\.$"), None),
-    (re.compile(r"^Heard an unfinished request:"), "Please say the whole command again."),
-    (re.compile(r"^(Typed in Notepad|Verified text in the new Notepad document)\.$"), "Typed in Notepad."),
-    (re.compile(r"^Confirm .*\? Press Y"), "I need your OK. Press Y to allow, or N to cancel."),
-    (re.compile(r"^No approval\. Cancelling this task\.$"), None),
-    (re.compile(r"^That command is already running\.$"), None),
+    (re.compile(r"^Missing details\."), "Please say the whole request."),
+    (re.compile(r"^Incomplete command, please repeat the full request\.$"), "Please say the whole request."),
+    (re.compile(r"^Heard an unfinished request:"), "Please say the whole request."),
+    (re.compile(r"^Confirm .*\? Press Y"), "Press Y to allow, or N to cancel."),
     (re.compile(r"^(Command stopped|Task failed):"), "Sorry, that didn't work."),
-    (re.compile(r"^Speech recognition failed:"), "Sorry, I couldn't understand that."),
-    (re.compile(r"^Ignored, did not sound like a command:"), "Sorry, was that for me? Please say it as a request."),
+    (re.compile(r"^Speech recognition failed:"), "Sorry, I didn't catch that."),
 ]
+
+# A finished task is read aloud only when its summary is this short; longer ones say "Done."
+MAX_SPOKEN_WORDS = 12
 
 
 def result_phrase(status: str, summary: str | None = None) -> str | None:
     """How a finished task sounds; None when nothing more needs saying."""
     if status == "done":
-        return (summary or "").strip() or "Done."
+        first = re.split(r"(?<=[.!?])\s+", (summary or "").strip(), maxsplit=1)[0]
+        return first if first and len(first.split()) <= MAX_SPOKEN_WORDS else "Done."
     if status in ("error", "failed"):
         return "Sorry, that didn't work."
     if status in ("timeout", "max_turns", "unverified"):
         return "Sorry, I couldn't finish that."
-    return None  # asked: the question was a say line; stopped: the user stopped it
+    return None  # asked: SpeakingPrinter reads the question; stopped: the user stopped it
 
 
 def spoken_text(line: str) -> str | None:
-    """What to read aloud for one printed line, or None for log-only lines."""
+    """What to read aloud for one printed line, or None for log-only lines.
+
+    A `say` line is read only when it asks the user something: the planner also
+    uses `say` to narrate ("Opening Chrome"), which is noise when heard.
+    """
     line = line.strip()
     if m := SAY.match(line):
-        return m.group(1)
+        return m.group(1) if m.group(1).rstrip().endswith("?") else None
     if m := RESULT.match(line):
         return result_phrase(*m.groups())
-    if m := REQUESTED_OPEN.match(line):
-        return f"Opening {m.group(1)}."
     for pattern, phrase in PROMPTS:
         if pattern.match(line):
             return phrase or line
@@ -182,19 +185,31 @@ def spoken_text(line: str) -> str | None:
 
 
 class SpeakingPrinter(Printer):
-    """Prints like Printer and reads reply lines aloud. Log lines stay silent."""
+    """Prints like Printer and reads replies aloud: questions, problems and a short result."""
 
     def __init__(self, clock, speaker: Speaker, out=None):
         super().__init__(clock, out)
         self.speaker = speaker
         self._last = ""
+        self._last_say = ""
 
     def __call__(self, msg: str) -> None:
         super().__call__(msg)
-        self.speak(spoken_text(msg))
+        line = msg.strip()
+        if m := SAY.match(line):
+            self._last_say = m.group(1)
+        if m := RESULT.match(line):
+            self.finish(*m.groups())
+        else:
+            self.speak(spoken_text(line))
+
+    def finish(self, status: str, summary: str | None = None) -> None:
+        """Speak a finished task. When it stopped to ask, read the planner's last `say`."""
+        self.speak(self._last_say if status == "asked" else result_phrase(status, summary))
+        self._last_say = ""
 
     def speak(self, text: str | None) -> None:
-        if text and text != self._last:  # "say" then "Result: done" with the same words: once
+        if text and text != self._last:  # the same words twice in a row: once
             self._last = text
             self.speaker.say(text)
 
