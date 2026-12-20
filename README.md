@@ -144,9 +144,10 @@ App-only notes are managed in **Settings > Privacy > Memory** on macOS. They are
 
 On Windows, open **OpenSkydive** from the Start menu. On Linux, launch the
 OpenSkydive AppImage from your desktop environment. The task window can start
-the bundled brain, preview a task in Dry run or Guide, and run Background mode
-inside one selected app. Background mode refuses steps that need a user
-confirmation; use the macOS app for its interactive confirmation flow.
+the bundled brain, preview a task in Dry run or Guide, run Background mode inside
+one selected app, and on Linux run Drive mode with your real mouse and keyboard
+after you allow it for that run. On Linux, steps that need a confirmation ask you
+in a dialog; on Windows they are refused.
 
 ## Repository layout
 
