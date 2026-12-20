@@ -15,7 +15,7 @@ What OpenSkydive does and does not do here:
   itself. The child gets a trimmed environment with no API keys: an
   ANTHROPIC_API_KEY in it would make the CLI bill the API instead of the plan.
 - Locked down: no tools, no MCP servers, no slash commands, no saved session,
-  an empty working folder. The model only writes command lines as text, which
+  no user or project settings (so no hooks or plugins), an empty working folder. The model only writes command lines as text, which
   go through the same LineParser, safety gate and mode as every other provider.
 - One process per `stream()` call; the brain sends the full context each turn.
 """
@@ -38,8 +38,19 @@ INSTALL_HINT = (
     "OpenSkydive could not find a trusted Claude Code CLI. Install it yourself (see docs.claude.com/claude-code), "
     "run `claude auth login`, or set OPENSKYDIVE_CLAUDE_BIN to its absolute path."
 )
-# Nothing the model could use to act on the machine.
-LOCKDOWN_ARGS = ["--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
+# Nothing the model could use to act on the machine. `--setting-sources ""` skips
+# the user's and project's settings, so their hooks and plugins neither run nor
+# add to the planner's context. It also takes about 4 s off every turn on a setup
+# with plugins installed; sign-in (the Claude plan) is not a setting and still works.
+LOCKDOWN_ARGS = [
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--setting-sources",
+    "",
+]
 _ENV_NAMES = {
     "PATH",
     "HOME",
@@ -79,20 +90,85 @@ _ENV_NAMES = {
 _API_KEY_PREFIXES = ("ANTHROPIC_", "OPENAI_", "GEMINI_")
 
 
+def _candidates(env: dict[str, str], home: Path) -> list[Path]:
+    dirs = _candidate_dirs(home) + _path_dirs(env)
+    names = ("claude.exe", "claude") if os.name == "nt" else ("claude",)
+    return [Path(d) / name for d in dirs for name in names]
+
+
 def find_claude(env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
     env = dict(os.environ if env is None else env)
     home = home or Path.home()
     override = env.get("OPENSKYDIVE_CLAUDE_BIN")
     if override:
         return trusted_executable(override)
-    dirs = _candidate_dirs(home) + _path_dirs(env)
-    names = ("claude.exe", "claude") if os.name == "nt" else ("claude",)
-    for d in dirs:
-        for name in names:
-            hit = trusted_executable(Path(d) / name)
-            if hit:
-                return hit
+    for path in _candidates(env, home):
+        hit = trusted_executable(path)
+        if hit:
+            return hit
     return None
+
+
+def untrusted_claude(env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
+    """The first Claude Code CLI that exists but fails the trust check, or None.
+    Lets the error say why an installed CLI was refused instead of "not found"."""
+    env = dict(os.environ if env is None else env)
+    home = home or Path.home()
+    override = env.get("OPENSKYDIVE_CLAUDE_BIN")
+    paths = [Path(override)] if override else _candidates(env, home)
+    for path in paths:
+        if path.is_file() and not trusted_executable(path):
+            return str(path)
+    return None
+
+
+def not_found_message(env: dict[str, str] | None = None, home: Path | None = None) -> str:
+    refused = untrusted_claude(env, home)
+    if not refused:
+        return INSTALL_HINT
+    return (
+        f"OpenSkydive found a Claude Code CLI at {refused} but will not run it: another account (not you, "
+        "an administrator or the system) can change that file or its folder. Copy it to a folder only you "
+        "can change and set OPENSKYDIVE_CLAUDE_BIN to the copy's absolute path, or fix the folder's permissions."
+    )
+
+
+def login_status(claude: str, run=None) -> str:
+    """ "plan", "api-key", "signed-out" or "unknown", from `claude auth status`.
+    Only the sign-in category is kept; the CLI's output is never printed."""
+    run = run or _run_status
+    r = run([claude, "auth", "status"])
+    if r is None:
+        return "unknown"
+    try:
+        info = json.loads(r.stdout or "{}")
+    except json.JSONDecodeError:
+        return "unknown"
+    if not info.get("loggedIn"):
+        return "signed-out"
+    method = str(info.get("authMethod") or "").lower()
+    if method in ("claude.ai", "oauth", "subscription"):
+        return "plan"
+    if "key" in method:
+        return "api-key"
+    return "unknown"
+
+
+def _run_status(argv: list[str]):
+    import subprocess
+
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            env=child_env(),
+            cwd=str(Path.home()),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def child_env(env: dict[str, str] | None = None) -> dict[str, str]:
@@ -167,10 +243,12 @@ class ClaudeCodeProvider:
         self.timing = StreamTiming()
         claude = find_claude()
         if not claude:
-            raise ProviderError(INSTALL_HINT)
+            raise ProviderError(not_found_message())
         system = "\n\n".join(m.content for m in messages if m.role == "system")
         text = "\n\n".join(m.content for m in messages if m.role != "system")
-        with tempfile.TemporaryDirectory(prefix="openskydive-claude-") as cwd:
+        # On Windows the CLI can still hold its working folder for a moment after
+        # an interrupted turn; failing to delete an empty temp folder must not fail the turn.
+        with tempfile.TemporaryDirectory(prefix="openskydive-claude-", ignore_cleanup_errors=True) as cwd:
             proc = await asyncio.create_subprocess_exec(
                 *build_argv(claude, self.model, system),
                 stdin=asyncio.subprocess.PIPE,

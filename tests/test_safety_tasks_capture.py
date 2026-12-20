@@ -212,3 +212,33 @@ def test_ring_wait_for_change():
         assert f is not None and f.t == 2.0 and f.seq == 2
 
     run(go())
+
+
+def test_capturer_follow_picks_the_display_for_each_grab():
+    from openskydive.capture.capturer import Capturer
+    from openskydive.clock import SessionClock
+    from openskydive.types import DisplayGeometry
+
+    a = DisplayGeometry(1, 0.0, 0.0, 400.0, 200.0, 1.0, is_main=True)
+    b = DisplayGeometry(2, 400.0, 0.0, 300.0, 300.0, 1.0)
+    grabbed = []
+
+    class Backend:
+        name = "fake"
+
+        def grab(self, display, max_edge):
+            grabbed.append(display.display_id)
+            return Image.new("RGB", (int(display.width_pt), int(display.height_pt)), (display.display_id * 60, 0, 0))
+
+    target = [a]
+    cap = Capturer(Backend(), a, SessionClock(), gate=ChangeGate(0.0, 0.0), follow=lambda current: target[0])
+    first = cap.capture_once()
+    target[0] = b
+    second = cap.capture_once()
+    assert grabbed == [1, 2]
+    assert first.display == a and second.display == b  # clicks map through each frame's own display
+    assert (second.width, second.height) == (300, 300)
+    # Without `follow` the display never changes.
+    still = Capturer(Backend(), a, SessionClock(), gate=ChangeGate(0.0, 0.0))
+    still.capture_once()
+    assert still.display == a

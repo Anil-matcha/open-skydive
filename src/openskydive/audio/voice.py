@@ -90,6 +90,9 @@ class VoicePipeline:
     keep_history: bool = True
     prepare_final: Callable[[str], str] | None = None
     decode_after_ms: int | None = None
+    # Called with the text of a final utterance that was judged not addressed to
+    # the agent, so the user learns it was heard but ignored.
+    on_ignored: Callable[[str], Awaitable[None] | None] | None = None
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
@@ -237,3 +240,5 @@ class VoicePipeline:
                 self._fired = True
                 await self._emit(self.on_intent, text)
             await self._emit(self.on_final, text)
+        else:
+            await self._emit(self.on_ignored, text)
