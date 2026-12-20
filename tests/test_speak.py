@@ -17,25 +17,39 @@ from openskydive.cli import build_parser
 from openskydive.clock import SessionClock
 
 
-def test_reply_lines_are_spoken_and_log_lines_are_not():
-    assert spoken_text('say: "Your PR is merged."') == "Your PR is merged."
+def test_only_questions_problems_and_short_results_are_spoken():
+    assert spoken_text('say: "Which file do you mean?"') == "Which file do you mean?"
+    assert spoken_text('say: "Opening Chrome"') is None
     assert spoken_text("Result: done Opened the settings.") == "Opened the settings."
     assert spoken_text("Result: done ") == "Done."
     assert spoken_text("Result: error boom") == "Sorry, that didn't work."
     assert spoken_text("Result: timeout ") == "Sorry, I couldn't finish that."
     assert spoken_text("Result: asked ") is None and spoken_text("Result: stopped Esc") is None
-    assert spoken_text('Requested open "Notepad"') == "Opening Notepad."
-    assert spoken_text("Confirm click 40 50? Press Y to allow or N to cancel (15 seconds).").startswith(
-        "I need your OK"
+    assert spoken_text("Confirm click 40 50? Press Y to allow or N to cancel (15 seconds).") == (
+        "Press Y to allow, or N to cancel."
     )
-    assert spoken_text("Missing details. Please say the complete search or message request.").startswith("Missing")
-    for log in ("turn 1: frame #3 age 120 ms", "cmd 1.1  click 40 50", "Planning: open mail", "Listening..."):
+    assert spoken_text("Missing details. Please say the complete search or message request.") == (
+        "Please say the whole request."
+    )
+    quiet = (
+        "turn 1: frame #3 age 120 ms",
+        "cmd 1.1  click 40 50",
+        "Planning: open mail",
+        "Listening...",
+        'Requested open "Notepad"',
+        "Typed in Notepad.",
+        "Ignored, did not sound like a command: that was a long meeting",
+    )
+    for log in quiet:
         assert spoken_text(log) is None, log
 
 
 def test_result_phrase():
     assert result_phrase("done", "Sent.") == "Sent."
     assert result_phrase("done", None) == "Done."
+    assert result_phrase("done", "Opened Notepad. Typed the list and saved it.") == "Opened Notepad."
+    long = "Opened Notepad on the second display, typed the shopping list and saved it to the desktop."
+    assert result_phrase("done", long) == "Done."
     assert result_phrase("max_turns") == result_phrase("unverified") == "Sorry, I couldn't finish that."
     assert result_phrase("asked") is None
 
@@ -81,12 +95,22 @@ def test_speaking_printer_prints_everything_and_speaks_replies_once():
     buf = io.StringIO()
     out = SpeakingPrinter(SessionClock(), speaker, buf)
     out("turn 1: frame #1")
-    out('say: "Done, it is merged."')
-    out("Result: done Done, it is merged.")
+    out('say: "Opening the browser"')
+    out("Result: done It is merged.")
+    out.finish("done", "It is merged.")
     out.speak(None)
     speaker.close(wait_s=2)
-    assert heard == ["Done, it is merged."]
+    assert heard == ["It is merged."]
     assert buf.getvalue().count("\n") == 3
+
+
+def test_a_task_that_stops_to_ask_reads_the_question():
+    speaker, heard = _recording_speaker()
+    out = SpeakingPrinter(SessionClock(), speaker, io.StringIO())
+    out('say: "Please sign in first, then tell me to continue."')
+    out.finish("asked")
+    speaker.close(wait_s=2)
+    assert heard == ["Please sign in first, then tell me to continue."]
 
 
 def test_microphone_is_silent_while_speaking():

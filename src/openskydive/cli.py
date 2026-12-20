@@ -892,9 +892,7 @@ async def _run_async(args, cfg: Config, speaker=None) -> int:
             + (f" [{result.error}]" if result.error else "")
         )
     if speaker:
-        from .audio.speak import result_phrase
-
-        out.speak(result_phrase(result.status, result.summary))
+        out.finish(result.status, result.summary)
     print(
         "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
         "disp=dispatch app=app response fb=feedback"
