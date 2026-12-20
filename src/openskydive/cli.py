@@ -662,6 +662,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .capture.ring import FrameRing
     from .clock import SessionClock
     from .decide import get_decider
+    from .memory import Memory, run_with_memory
     from .providers import get_provider
     from .providers._http import aclose_all
     from .safety import KillSwitch, SafetyGate, terminal_confirm
@@ -669,11 +670,16 @@ async def _run_async(args, cfg: Config) -> int:
     from .telemetry import Telemetry
 
     live = bool(args.live)
+    memory = None
+    if getattr(args, "memory", False) or getattr(args, "memory_file", None):
+        memory = Memory.load(args.memory_file or Path(cfg.data_dir) / "memory.md")
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openskydive {__version__} | mode={mode} | session {tele.session_id}")
+    if memory:
+        out(f"memory: {memory.path} ({'read only in dry-run' if not live else 'learning'})")
 
     provider = get_provider(cfg.provider, cfg)
     decider_spec = cfg.decider
@@ -789,7 +795,7 @@ async def _run_async(args, cfg: Config) -> int:
             gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
         ).start()
         try:
-            return await brain.run(text)
+            return await run_with_memory(brain, text, memory)
         finally:
             capture.stop()
 
@@ -853,7 +859,7 @@ async def _run_async(args, cfg: Config) -> int:
             out("nothing to do: pass --text or --voice/--voice-file")
             return 2
         out(f"task: {task_text}")
-        result = await brain.run(task_text)
+        result = await run_with_memory(brain, task_text, memory)
     except KeyboardInterrupt:
         killswitch.trigger("Ctrl+C")
         raise
@@ -1228,6 +1234,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice-model", type=Path, help="local faster-whisper tiny.en directory for Windows voice")
     r.add_argument("--voice-review-model", type=Path, help="optional local model for uncertain English speech")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
+    r.add_argument(
+        "--memory",
+        action="store_true",
+        help="remember preferences, lessons and past tasks in ~/.openskydive/memory.md (Markdown)",
+    )
+    r.add_argument("--memory-file", help="memory Markdown file to use instead (implies --memory)")
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe or deepseek:asr, or "
