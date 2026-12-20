@@ -651,7 +651,7 @@ def cmd_doctor(args) -> int:
 
 
 # ------------------------------------------------------------------------- run
-async def _run_async(args, cfg: Config) -> int:
+async def _run_async(args, cfg: Config, speaker=None) -> int:
     from .act.backend import make_input_backend
     from .act.executor import Executor
     from .brain import Brain, BrainConfig, Printer, timing_table
@@ -670,7 +670,12 @@ async def _run_async(args, cfg: Config) -> int:
 
     live = bool(args.live)
     clock = SessionClock()
-    out = Printer(clock)
+    if speaker:
+        from .audio.speak import SpeakingPrinter
+
+        out = SpeakingPrinter(clock, speaker)
+    else:
+        out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openskydive {__version__} | mode={mode} | session {tele.session_id}")
@@ -886,6 +891,10 @@ async def _run_async(args, cfg: Config) -> int:
             + (f": {result.summary}" if result.summary else "")
             + (f" [{result.error}]" if result.error else "")
         )
+    if speaker:
+        from .audio.speak import result_phrase
+
+        out.speak(result_phrase(result.status, result.summary))
     print(
         "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
         "disp=dispatch app=app response fb=feedback"
@@ -992,11 +1001,22 @@ def cmd_run(args) -> int:
             if answer.strip() != "live":
                 print("aborted")
                 return 2
+    speaker = None
+    if getattr(args, "speak", False):
+        from .audio.speak import make_speaker
+
+        try:
+            speaker = make_speaker()
+        except (RuntimeError, OSError) as exc:
+            print(f"spoken replies unavailable: {exc}")
     try:
-        return asyncio.run(_run_async(args, cfg))
+        return asyncio.run(_run_async(args, cfg, speaker))
     except KeyboardInterrupt:
         print("\nstopped (Ctrl+C); held keys released")
         return 130
+    finally:
+        if speaker:
+            speaker.close()
 
 
 # ---------------------------------------------------------------------- replay
@@ -1228,6 +1248,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice-model", type=Path, help="local faster-whisper tiny.en directory for Windows voice")
     r.add_argument("--voice-review-model", type=Path, help="optional local model for uncertain English speech")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
+    r.add_argument(
+        "--speak", action="store_true", help="read replies aloud with the system voice (Windows, macOS, Linux)"
+    )
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe or deepseek:asr, or "

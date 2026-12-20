@@ -298,6 +298,12 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         on_error=on_error,
     )
     source = wav_chunks(args.voice_file) if args.voice_file else mic_chunks()
+    speaker = getattr(out, "speaker", None)
+    if speaker is not None and not args.voice_file:
+        from .speak import muted_while
+
+        # Spoken replies (--speak) must not be heard as the next command.
+        source = muted_while(source, speaker.speaking)
 
     async def hear():
         async with aclosing(source):
