@@ -68,6 +68,7 @@ openskydive-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide|d
 | Background mode | AT-SPI Action (a press-like action only, never "action 0"), EditableText, Component.GrabFocus; pointer and keyboard untouched; coordinate input refused | same |
 | Drive mode | XTest (refused while the user holds a modifier); needs `--yes-drive`, the user's consent for that run | RemoteDesktop portal; same consent |
 | Confirmations | `--confirm ask`: a zenity question (Allow / Deny, denied after the brain's countdown); the session keeps the connection alive and Esc twice still stops | same |
+| Guide drawing | circle, arrow, highlight, point and clear on a click-through, shaped override-redirect window; fades after 6 s, one Esc clears | none yet (acknowledged as no input) |
 | Esc twice | XInput2 raw events; XTest input is tagged as the agent's | GlobalShortcuts portal stop shortcut (default Super+Esc), stops everything at once; counts only when the compositor reports the keys it bound |
 
 Background mode needs a working stop monitor: without one (no XInput2, or a
