@@ -44,3 +44,62 @@ def test_windows_doctor_permission_rows_need_no_macos_fixes():
     names = [name for name, _status, _why in rows]
     assert names == ["Screen capture", "Input injection", "Microphone"]
     assert all(status not in {"MISSING", "DENIED"} for _name, status, _why in rows)
+
+
+def _screens():
+    from openskydive.types import DisplayGeometry
+
+    main = DisplayGeometry(1, 0.0, 0.0, 2560.0, 1600.0, 1.0, is_main=True)
+    left = DisplayGeometry(2, -2560.0, -641.0, 2560.0, 1440.0, 1.0)
+    return main, left
+
+
+def test_follower_prefers_a_window_the_task_opened():
+    from openskydive.capture.displays_win import WindowFollower
+
+    main, left = _screens()
+    windows = [(10, (-2000, -500, -1000, 200))]  # the user's browser, on the left monitor
+    follower = WindowFollower(
+        windows=lambda: windows,
+        foreground=lambda: (10, (-2000, -500, -1000, 200)),
+        displays=lambda: [main, left],
+    )
+    follower.mark()
+    assert follower.pick(main) == left  # nothing new yet: follow the active window
+    windows.insert(0, (20, (100, 100, 900, 700)))  # Notepad opens on the main monitor
+    assert follower.pick(left) == main  # the new window wins over the active one
+
+
+def test_follower_keeps_the_display_when_unsure():
+    from openskydive.capture.displays_win import WindowFollower
+    from openskydive.types import DisplayGeometry
+
+    main, left = _screens()
+    one = WindowFollower(windows=lambda: [], foreground=lambda: None, displays=lambda: [main])
+    assert one.pick(main) == main  # a single monitor never switches
+    none = WindowFollower(windows=lambda: [], foreground=lambda: None, displays=lambda: [main, left])
+    assert none.pick(left) == left  # no window known
+    fake = DisplayGeometry(0, 0.0, 0.0, 200.0, 100.0, 1.0)
+    active = WindowFollower(windows=lambda: [], foreground=lambda: (1, (0, 0, 50, 50)), displays=lambda: [main, left])
+    assert active.pick(fake) == fake  # a display that is not a real monitor (tests, fakes) is kept
+
+
+def test_follower_survives_win32_errors():
+    from openskydive.capture.displays_win import WindowFollower
+
+    main, left = _screens()
+
+    def broken():
+        raise OSError("EnumWindows failed")
+
+    follower = WindowFollower(windows=broken, foreground=broken, displays=lambda: [main, left])
+    follower.mark()
+    assert follower.pick(main) == main
+
+
+def test_real_window_list_and_foreground_do_not_raise():
+    from openskydive.capture.displays_win import app_windows, foreground_window
+
+    assert isinstance(app_windows(), list)
+    fg = foreground_window()
+    assert fg is None or (isinstance(fg[0], int) and len(fg[1]) == 4)

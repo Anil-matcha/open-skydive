@@ -25,7 +25,12 @@ MILD = re.compile(r"\b(save|download|install|accept|allow|share|invite|reply|for
 IMPERATIVE = re.compile(
     r"\b(open|search|click|go to|find|show|type|scroll|close|play|send|write|move|start|stop|"
     r"launch|press|select|switch|create|draft|summarize|copy|paste|undo|cancel|"
-    r"can you|could you|please|help me|let'?s|openskydive)\b",
+    # Everyday desktop requests that otherwise read as chit-chat and were dropped.
+    r"turn (?:on|off|up|down)|minimi[sz]e|maximi[sz]e|go back|go forward|refresh|reload|zoom|"
+    r"delete|remove|rename|save|print|upload|download|reply|forward|submit|fill in|sign in|log in|log out|"
+    r"mute|unmute|pause|resume|collapse|expand|hide|pin|unpin|drag|archive|approve|merge|"
+    r"remember|forget|tell me|show me|read me|try again|do that again|"
+    r"can you|could you|would you|will you|please|help me|let'?s|i want you to|i need you to|openskydive)\b",
     re.I,
 )
 

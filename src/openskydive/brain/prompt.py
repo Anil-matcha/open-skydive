@@ -44,6 +44,8 @@ How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog).
+- Keep waits short (300 to 800 ms) unless the screen shows something still loading: a fresh screenshot follows each turn.
+- Write done as soon as the screen shows the task is complete.
 {shortcuts}
 - Click the center of targets. Never guess coordinates outside the screenshot.
 - Never send, delete, buy, post or submit anything the user did not clearly ask for.
