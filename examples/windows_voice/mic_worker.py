@@ -1,20 +1,20 @@
 """Windows speech worker. Live input requires explicit consent at startup."""
 import sys,pathlib,threading,time,ctypes,os
-sys.path.insert(0,str(pathlib.Path(__file__).parent))
-import urdu
-from assistant_mode import Assistant
-from openskydive import cli
-from openskydive.audio import windows_voice as v
-assistant=None
-old_plan=v.local_plan
-def plan(t):
-    fast={'Scroll down':['press pagedown'],'Scroll up':['press pageup'],'Switch to next tab':['press ctrl+tab'],'Open new tab':['press ctrl+t']}
-    if t in fast:return fast[t]
-    return old_plan(t)
-v.local_plan=plan
-from openskydive.audio.vad import rms_dbfs
-from openskydive.brain.loop import Printer
-import win32gui
+from ctypes import wintypes
+from functools import partial
+if __name__ == "__main__":
+    # -I excludes the script directory. Only add this example's own directory.
+    sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+import urdu  # noqa: E402
+from startup import live_requested  # noqa: E402
+from assistant_mode import prompt  # noqa: E402
+from openskydive.brain import loop  # noqa: E402
+from assistant_mode import Assistant  # noqa: E402
+from openskydive import cli  # noqa: E402
+from openskydive.audio import windows_voice as v  # noqa: E402
+from openskydive.audio.vad import rms_dbfs  # noqa: E402
+from openskydive.brain.loop import Printer  # noqa: E402
+
 mic,printer=v.mic_chunks,Printer.__call__
 closing=threading.Event()
 def log(s): print("::"+s,flush=True)
@@ -33,14 +33,13 @@ def show(self,msg):
         with open("CONOUT$","w",encoding="utf-8") as console:
             print(msg,file=console,flush=True)
         ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(),5)
-Printer.__call__=show
+
 def listen_for_stop(kill):
     sys.stdin.readline()
     closing.set()
     kill.trigger("Floating mic stopped")
 async def run(args,cfg,brain,new_brain,voice_plan,out):
     if not sys.stdin.isatty():threading.Thread(target=listen_for_stop,args=(brain.killswitch,),daemon=True).start()
-    global assistant
     assistant=Assistant(brain.provider,log)
     async def intelligent(text):
         return await assistant.perform(voice_plan,text)
@@ -51,8 +50,9 @@ async def run(args,cfg,brain,new_brain,voice_plan,out):
         if result.error:log("failed "+str(result.error))
         else:log("action "+cmd.verb)
         if cmd.verb in {"move","click","double","drag","scroll","right"}:
-            x,y=win32gui.GetCursorPos()
-            log(f"point {x} {y}")
+            pos=wintypes.POINT()
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pos)):
+                log(f"point {pos.x} {pos.y}")
         return result
     cls.execute=execute
     from voice_session import listen as continuous_listen
@@ -62,14 +62,21 @@ async def run(args,cfg,brain,new_brain,voice_plan,out):
         cls.execute=orig
         if "engine" in globals() and hasattr(engine,"client"):
             await engine.client.aclose()
-v.listen=run
-v.mic_chunks=stream
+
 
 if __name__=="__main__":
+    if sys.platform!="win32" or not live_requested(sys.argv[1:]):
+        sys.exit("Use floating.py for offline preview.")
+    v.listen=run
+    v.mic_chunks=stream
+    Printer.__call__=show
+    loop.system_prompt=partial(prompt,loop.system_prompt)
     account=os.environ.pop("CLOUDFLARE_ACCOUNT_ID","")
     credential=os.environ.pop("CLOUDFLARE_API_TOKEN","")
     if not account or not credential:
         sys.exit("Configuration error: missing Cloudflare environment variables")
     engine=urdu.Cloudflare(account,lambda:credential)
-    v.make_stt=lambda spec,cfg:engine
+    def cloud_stt(spec,cfg):
+        return engine
+    v.make_stt=cloud_stt
     sys.exit(cli.main(["run","--voice","--voice-loop","--live","--provider","chatgpt:","--stt","cloudflare:whisper","--stt-language","ur"]))

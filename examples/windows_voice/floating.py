@@ -1,15 +1,26 @@
 """Optional Windows microphone overlay. Start with python floating.py in a configured environment."""
 import tkinter as tk
-from tkinter import messagebox
-import subprocess as sp,sys,os,pathlib,queue,threading,time,re,ctypes,math
-import win32event,win32api,win32gui
-D=pathlib.Path(__file__).resolve().parent
-sys.path.insert(0,str(D))
+from tkinter import messagebox, simpledialog
+from ctypes import wintypes
+import subprocess as sp,sys,os,pathlib,queue,threading,re,ctypes
 from phrases import display
+from startup import live_requested
+
+if sys.platform != "win32":
+    sys.exit("The floating microphone requires Windows.")
+live = live_requested(sys.argv[1:])
+D=pathlib.Path(__file__).resolve().parent
 e=os.environ
-mutex=win32event.CreateMutex(None,False,"Local\\OpenSkydiveUrduFloating")
-if win32api.GetLastError()==183:sys.exit()
-ctypes.windll.user32.SetProcessDPIAware()
+kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+kernel.CreateMutexW.restype=wintypes.HANDLE
+mutex=kernel.CreateMutexW(None,False,"Local\\OpenSkydiveUrduFloating")
+if not mutex or ctypes.get_last_error()==183:sys.exit("Cannot start a second microphone overlay.")
+user32 = ctypes.windll.user32
+user32.GetParent.restype=wintypes.HWND
+user32.GetParent.argtypes=[wintypes.HWND]
+user32.GetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int]
+user32.SetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int,wintypes.LONG]
+user32.SetProcessDPIAware()
 w=tk.Tk(); w.title("OpenSkydive Urdu Mic")
 key="#010203";bg="#142033";mint="#5de5bc";white="#f6f8fd"
 def floatwin(h):
@@ -34,10 +45,10 @@ def point(a,b):
     cv=tk.Canvas(p,width=68,height=68,bg=key,highlightthickness=0);cv.pack()
     cv.create_oval(10,10,58,58,outline=bg,width=6);cv.create_oval(10,10,58,58,outline=mint,width=3)
     p.update_idletasks()
-    h=win32gui.GetParent(p.winfo_id())
-    win32gui.SetWindowLong(h,-20,win32gui.GetWindowLong(h,-20)|0x20|0x08000000)
+    h=wintypes.HWND(user32.GetParent(wintypes.HWND(p.winfo_id())))
+    user32.SetWindowLongW(h,-20,user32.GetWindowLongW(h,-20)|0x20|0x08000000)
     p.after(720,p.destroy)
-q=queue.Queue();proc=None;state="Mic off";last="Click the microphone to start live control.";bars=[3]*7
+q=queue.Queue();proc=None;state="Mic off";last="Click to start live control." if live else "Offline preview. No microphone or desktop control.";bars=[3]*7
 streaming=speaking=busy=False
 queued=decoding=0
 def draw():
@@ -64,6 +75,13 @@ def draw():
 def reader(p):
     for line in p.stdout:q.put(line.strip())
     q.put(("end",p.wait()))
+def close_overlay():
+    if proc:
+        toggle()
+        w.after(150, close_overlay)
+    else:
+        w.destroy()
+
 def toggle():
     global proc,state,last
     if proc:
@@ -72,15 +90,19 @@ def toggle():
             try:proc.stdin.write("stop\n");proc.stdin.flush()
             except OSError:pass
         return
+    if not live:
+        event("::preview ٹیسٹ")
+        return
     if not all(e.get(key) for key in ("CLOUDFLARE_ACCOUNT_ID","CLOUDFLARE_API_TOKEN")):
         messagebox.showerror("Speech settings","Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN before starting the overlay.",parent=w)
         return
-    if not messagebox.askokcancel("OpenSkydive • Live","Start live voice control?\n\nVoice clips go to Cloudflare. Transcripts may go to Codex to identify requests. For planned tasks, Codex also receives screen images. OpenSkydive can control your mouse and keyboard.\n\nClick the square or press Esc twice to stop.",parent=w,default="cancel"):return
+    answer=simpledialog.askstring("Live voice control","Microphone clips go to Cloudflare, including nearby speech.\nCodex may receive transcripts and screen images.\nMouse and keyboard actions are real. Press Esc twice to stop.\n\nType live to start or cancel to stay offline.",parent=w)
+    if answer!="live":return
     info=sp.STARTUPINFO();info.dwFlags=sp.STARTF_USESHOWWINDOW;info.wShowWindow=0
-    proc=sp.Popen([str(pathlib.Path(sys.executable).with_name("python.exe")),"-I","-B","-u","-X","utf8",str(D/"mic_worker.py")],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=sp.CREATE_NEW_CONSOLE,startupinfo=info)
+    proc=sp.Popen([str(pathlib.Path(sys.executable).with_name("python.exe")),"-I","-B","-u","-X","utf8",str(D/"mic_worker.py"),"--cloudflare","--live"],stdin=sp.PIPE,stdout=sp.PIPE,stderr=sp.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=sp.CREATE_NEW_CONSOLE,startupinfo=info)
     state="Starting";last="Starting microphone";note(last,1700);draw()
     threading.Thread(target=reader,args=(proc,),daemon=True).start()
-    proc.stdin.write("live\n");proc.stdin.flush()
+    proc.stdin.write(answer+"\n");proc.stdin.flush()
 def event(t):
     global state,proc,last,bars,streaming,speaking,busy,queued,decoding
     if isinstance(t,tuple):
@@ -150,6 +172,7 @@ def up(ev):
     else:note(last)
 c.bind("<Button-1>",down);c.bind("<B1-Motion>",drag);c.bind("<ButtonRelease-1>",up)
 def choose(ev):
+    if not live:return
     if proc:
         note("Stop the microphone first.");return
     import sounddevice as sd
@@ -165,8 +188,8 @@ def choose(ev):
     menu.tk_popup(ev.x_root,ev.y_root)
 c.bind("<Button-3>",choose)
 c.config(cursor="hand2");draw();poll()
-if "--test" in sys.argv:
-    for z in ["::level -32","::speech 1","::busy 1","::queued 2","::decoding 1","::preview ٹیسٹ","::decode","::text نوٹ پیڈ کھولو","::point 200 200","Result: OK",("end",0)]:event(z)
-    w.after(120,w.destroy)
-else:note("Click mic to start  •  Drag to move",4000)
+if not live:state="Offline preview"
+draw()
+note("Click mic to start  •  Drag to move" if live else last,4000)
+w.protocol("WM_DELETE_WINDOW", close_overlay)
 w.mainloop()

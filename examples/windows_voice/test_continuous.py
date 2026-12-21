@@ -1,6 +1,5 @@
 """Offline tests. No network, microphone, credentials or real input."""
-import asyncio, unittest, sys, pathlib
-sys.path.insert(0,str(pathlib.Path(__file__).parent))
+import asyncio, unittest, sys
 from continuous import Continuous
 from openskydive.decide.local import LocalDecider
 from assistant_mode import Assistant
@@ -138,6 +137,11 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.applied,['open','planned','open'],self.events)
         self.assertEqual(self.events.count('gate open'),2)
 
+
+    async def test_negative_request_never_reaches_planner(self):
+        for text in ("Chrome mat kholo", "کروم مت کھولو", "do not open Chrome"):
+            with self.subTest(text=text):
+                self.assertEqual(await self.ai.route(text), "")
 
     async def test_queue_full(self):
         for n in range(7):

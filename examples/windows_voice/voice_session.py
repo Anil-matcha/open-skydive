@@ -5,6 +5,12 @@ from openskydive.audio import windows_voice as v
 from openskydive.audio.windows_voice import run_local,launch_first,quote,describe_command,packaged_apps
 from continuous import Continuous
 
+def local_plan(text: str) -> list[str] | None:
+    shortcuts = {"Scroll down":"pagedown","Scroll up":"pageup","Switch to next tab":"ctrl+tab","Open new tab":"ctrl+t"}
+    if text in shortcuts:
+        return ["press " + shortcuts[text]]
+    return v.local_plan(text)
+
 async def listen(args, cfg, brain, new_brain, voice_plan, out, route, log):
     """Only final, addressed speech starts work. A stop request cancels pending action."""
     if args.voice_model:
@@ -47,13 +53,14 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out, route, log):
 
     if continuous and not args.voice_file:
         brain.gate.confirm = confirm
+        brain.gate.confirmations = True
 
     async def run(text):
         nonlocal status
         started = time.monotonic()
         brain.interrupted.clear()
         try:
-            plan = v.local_plan(text)
+            plan = local_plan(text)
             if plan is None:
                 launch = launch_first(text)
                 if launch:
@@ -81,7 +88,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out, route, log):
             out(f"Action time: {time.monotonic() - started:.2f}s")
         except Exception as exc:
             status = 1
-            out(f"Task failed: {exc}")
+            out(f"Task failed: {type(exc).__name__}")
         finally:
             brain.executor.release_all()
             if not continuous:
@@ -103,11 +110,12 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out, route, log):
             brain = new_brain()
         if continuous and not args.voice_file:
             brain.gate.confirm = confirm
+            brain.gate.confirmations = True
         active_text = text
         out("Heard (voice): " + text)
         current = asyncio.create_task(run(text))
         await current
-        if status == 0 and v.local_plan(text) is not None:
+        if status == 0 and local_plan(text) is not None:
             owner=getattr(route,"__self__",None)
             if owner is not None and hasattr(owner,"history"):
                 owner.history.append((time.monotonic(),text[:300],"Local action requested"))
@@ -141,7 +149,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out, route, log):
             try:
                 await warmup()
             except Exception as exc:
-                out(f"Planner startup failed, will retry on demand: {exc}")
+                out(f"Planner startup failed, will retry on demand: {type(exc).__name__}")
 
     async def prepare_apps():
         try:

@@ -21,11 +21,17 @@ class Cloudflare:
         body=dict(audio=base64.b64encode(buf.getvalue()).decode(),language="ur",task="transcribe",initial_prompt="یہ کمپیوٹر کے لیے اردو ہدایات ہیں۔ ایپ کے نام انگریزی میں ہو سکتے ہیں۔ کھولو، بند کرو، تلاش کرو، لکھو۔")
         if not hasattr(self,'client'):
             self.client=httpx.AsyncClient(timeout=20,trust_env=False,transport=self.transport,limits=httpx.Limits(keepalive_expiry=90))
-        r=await self.client.post(self.url,headers={"Authorization":"Bearer "+self.secret()},json=body)
+        try:
+            r=await self.client.post(self.url,headers={"Authorization":"Bearer "+self.secret()},json=body,follow_redirects=False)
+        except httpx.HTTPError:
+            raise RuntimeError("Cloudflare connection failed") from None
         self.last_ms=(time.monotonic()-start)*1000
         if r.status_code!=200: raise RuntimeError(f"Cloudflare HTTP {r.status_code}")
-        reply=r.json()
-        if not reply.get("success") or not isinstance(reply.get("result"),dict):
+        try:
+            reply=r.json()
+        except ValueError:
+            raise RuntimeError("Invalid transcription response") from None
+        if not isinstance(reply,dict) or not reply.get("success") or not isinstance(reply.get("result"),dict) or not isinstance(reply["result"].get("text"),str):
             raise RuntimeError("Cloudflare transcription rejected")
         return reply["result"]["text"].strip()
 
