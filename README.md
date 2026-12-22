@@ -16,6 +16,8 @@ Open Skydive is an open-source voice-and-screen agent. It watches your screen, l
 
 ## Install
 
+### macOS
+
 macOS 14 or later, Apple silicon.
 
 1. Download `OpenSkydive-macOS.dmg` from the [latest release](../../releases/latest) and drag the app to Applications.
@@ -31,6 +33,19 @@ open app/build/OpenSkydive.app
 make demo                 # scripted dry run, no key needed
 make doctor               # what is missing, in plain words
 ```
+
+### Windows
+
+Download `OpenSkydive-windows-x64.msi` from the [latest release](../../releases/latest),
+install it, and open **OpenSkydive** from the Start menu. The desktop window
+starts the bundled local brain. Configure a model provider before running a task;
+the window supports Dry run to preview steps. See [Choosing a model](#choosing-a-model)
+and the [Windows client guide](clients/windows/README.md) for more details.
+
+The v0.1.4 Windows build is unsigned. Smart App Control may block the app
+because it cannot verify the publisher; see [issue #749](../../issues/749) for
+the request for a signed release. If Windows blocks it, wait for a trusted
+release rather than changing your security settings.
 
 ## Choosing a model
 
