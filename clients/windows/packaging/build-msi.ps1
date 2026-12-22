@@ -10,21 +10,89 @@
      dependencies, wheels only (pip --only-binary=:all:).
   4. WiX Toolset 5 (pinned) builds out\OpenSkydive-<version>-x64.msi.
 
-  It builds a file. It does not sign, upload or publish anything.
+  It builds a file. When -SignCertPath is provided, it Authenticode-signs the
+  staged OpenSkydive executables (before WiX packs them) and the final MSI with
+  signtool.exe (SHA-256 + RFC 3161 timestamp, verified with /pa); the PFX
+  password is read from OPENSKYDIVE_WIN_CERT_PASSWORD so it is not passed on
+  this script's command line. Without -SignCertPath, the build is unsigned.
+  It never uploads or publishes anything.
   Not run on a real machine yet (see ..\README.md).
 
 .EXAMPLE
   pwsh clients/windows/packaging/build-msi.ps1 -PythonUrl <archive URL> -PythonSha256 <hex>
+  $env:OPENSKYDIVE_WIN_CERT_PASSWORD = "<password>"
+  pwsh clients/windows/packaging/build-msi.ps1 -PythonUrl <archive URL> -PythonSha256 <hex> -SignCertPath C:\path\to\cert.pfx
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $PythonUrl,
   [Parameter(Mandatory = $true)] [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $PythonSha256,
   [string] $Version = "0.1.0",
-  [string] $WixVersion = "5.0.2"
+  [string] $WixVersion = "5.0.2",
+  [string] $SignCertPath = "",
+  [string] $TimestampUrl = "http://timestamp.digicert.com",
+  [string] $SignToolPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+function Find-SignTool {
+  param([string] $Preferred)
+  if ($Preferred) {
+    if (-not (Test-Path -LiteralPath $Preferred -PathType Leaf)) {
+      throw "signtool.exe not found at -SignToolPath: $Preferred"
+    }
+    return (Resolve-Path -LiteralPath $Preferred).Path
+  }
+  $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $kitsRoots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ } | Select-Object -Unique
+  $candidates = @(
+    foreach ($kitRoot in $kitsRoots) {
+      $binDir = Join-Path $kitRoot "Windows Kits\10\bin"
+      if (Test-Path -LiteralPath $binDir -PathType Container) {
+        Get-ChildItem -LiteralPath $binDir -Directory |
+          Where-Object { $_.Name -match '^\d+(\.\d+)+$' } |
+          Sort-Object { [version]$_.Name } -Descending |
+          ForEach-Object { Join-Path $_.FullName "x64\signtool.exe" } |
+          Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+      }
+    }
+  )
+  if ($candidates.Count -gt 0) { return $candidates[0] }
+  throw "signtool.exe not found on PATH or under Windows Kits\10\bin (install the Windows SDK or pass -SignToolPath)"
+}
+
+function Invoke-CodeSign {
+  param(
+    [Parameter(Mandatory = $true)] [string] $SignTool,
+    [Parameter(Mandatory = $true)] [string] $CertPath,
+    [Parameter(Mandatory = $true)] [string] $Timestamp,
+    [Parameter(Mandatory = $true)] [string] $Target
+  )
+  Write-Host "  signing $Target"
+  $signArgs = @("sign", "/f", $CertPath)
+  if (-not [string]::IsNullOrEmpty($env:OPENSKYDIVE_WIN_CERT_PASSWORD)) {
+    $signArgs += @("/p", $env:OPENSKYDIVE_WIN_CERT_PASSWORD)
+  }
+  $signArgs += @("/fd", "sha256", "/tr", $Timestamp, "/td", "sha256", "/d", "OpenSkydive", $Target)
+  & $SignTool @signArgs
+  if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $Target" }
+  & $SignTool verify /pa $Target
+  if ($LASTEXITCODE -ne 0) {
+    throw "signtool verify /pa failed for $Target (Windows Smart App Control requires a trusted CA chain, not a self-signed cert)"
+  }
+}
+
+$ResolvedCertPath = ""
+$SignTool = ""
+if ($SignCertPath) {
+  if (-not (Test-Path -LiteralPath $SignCertPath -PathType Leaf)) {
+    throw "signing certificate not found: $SignCertPath"
+  }
+  $ResolvedCertPath = (Resolve-Path -LiteralPath $SignCertPath).Path
+  $SignTool = Find-SignTool -Preferred $SignToolPath
+}
 
 $Here = $PSScriptRoot
 $Root = (Resolve-Path (Join-Path $Here "..\..\..")).Path
@@ -61,6 +129,10 @@ foreach ($RequiredExe in @($DesktopExe, $WindowsExe)) {
 $Wxs = Get-Content (Join-Path $Here "OpenSkydive.wxs") -Raw
 if ($Wxs -notmatch 'Target="\[INSTALLFOLDER\]bin\\openskydive-desktop\.exe"') {
   throw "MSI Start Menu shortcut does not target the staged desktop application"
+}
+if ($ResolvedCertPath) {
+  Invoke-CodeSign -SignTool $SignTool -CertPath $ResolvedCertPath -Timestamp $TimestampUrl -Target $DesktopExe
+  Invoke-CodeSign -SignTool $SignTool -CertPath $ResolvedCertPath -Timestamp $TimestampUrl -Target $WindowsExe
 }
 
 Write-Host "2/4 standalone Python, checked"
@@ -126,8 +198,15 @@ if (-not (Test-Path (Join-Path $Tools "wix.exe"))) {
 $Msi = Join-Path $Out "OpenSkydive-$Version-x64.msi"
 & (Join-Path $Tools "wix.exe") build (Join-Path $Here "OpenSkydive.wxs") -arch x64 -d "Version=$Version" -d "StageDir=$Stage" -o $Msi
 if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+if ($ResolvedCertPath) {
+  Invoke-CodeSign -SignTool $SignTool -CertPath $ResolvedCertPath -Timestamp $TimestampUrl -Target $Msi
+}
 
 $Hash = (Get-FileHash -Algorithm SHA256 $Msi).Hash
 Write-Host "built $Msi"
 Write-Host "sha256 $Hash"
-Write-Host "Not signed and not published. Install for a test with: msiexec /i `"$Msi`""
+if ($ResolvedCertPath) {
+  Write-Host "Authenticode signed (desktop exe, client exe, and MSI) and not published. Install for a test with: msiexec /i `"$Msi`""
+} else {
+  Write-Host "Not signed and not published. Install for a test with: msiexec /i `"$Msi`""
+}

@@ -144,10 +144,39 @@ the cargo home, pip installs with `--no-compile`, `direct_url.json` and the
 `Scripts\` launchers are removed, byte-code is compiled once with
 `compileall -s <stage> -p brain\python --invalidation-mode unchecked-hash`,
 the brain runs with `-B`, and the build fails if any staged file still names
-the checkout, the stage folder or the cargo home. It builds a file; it does
-not sign, upload or publish. The `windows-msi` CI job runs it when the
-`OPENSKYDIVE_PY_URL` and `OPENSKYDIVE_PY_SHA256` repository variables are set.
+the checkout, the stage folder or the cargo home. It builds a file; without
+signing credentials it does not sign, and it never uploads or publishes. The
+`windows-msi` CI job runs it when the `OPENSKYDIVE_PY_URL` and
+`OPENSKYDIVE_PY_SHA256` repository variables are set.
 
-```
+```powershell
 pwsh clients/windows/packaging/build-msi.ps1 -PythonUrl <install_only archive URL> -PythonSha256 <hex>
 ```
+
+### Authenticode signing (Windows 11 Smart App Control)
+
+Windows 11 Smart App Control blocks unsigned executables because it cannot
+verify their publisher. Releases through `v0.1.4` were built unsigned. To
+produce signed releases, add a publicly trusted RSA Authenticode code-signing
+certificate (for example, a CA-issued `.pfx` certificate, or consider Azure
+Artifact Signing / SignPath Foundation for open-source projects) to the
+`release` GitHub environment:
+
+- `WINDOWS_CERT_PFX`: base64-encoded `.pfx` code-signing certificate
+- `WINDOWS_CERT_PASSWORD`: password for the `.pfx`
+
+When both secrets exist, the release workflow passes `-SignCertPath` and
+`OPENSKYDIVE_WIN_CERT_PASSWORD` to `packaging/build-msi.ps1`, which signs
+`openskydive-desktop.exe` and `openskydive-windows.exe` (before WiX packs them)
+and the final `OpenSkydive-<version>-x64.msi` with `signtool.exe` (SHA-256
+digest, RFC 3161 timestamp, verified with `signtool verify /pa`). Locally:
+
+```powershell
+$env:OPENSKYDIVE_WIN_CERT_PASSWORD = "<password>"
+pwsh clients/windows/packaging/build-msi.ps1 -PythonUrl <install_only archive URL> -PythonSha256 <hex> -SignCertPath C:\path\to\cert.pfx
+```
+
+A self-signed certificate will fail `signtool verify /pa` and is not trusted by
+Smart App Control. If Smart App Control still flags the bundled
+`brain\python\python.exe` or third-party native extensions after the OpenSkydive
+binaries are signed, those files will need separate review or signing.
