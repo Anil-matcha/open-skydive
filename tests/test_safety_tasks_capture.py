@@ -28,14 +28,20 @@ def test_deny_sees_through_shell_obfuscation_and_multiline_asks():
     for line in (r'type "s\udo ls"', 'type "rm${IFS}-rf /"', 'type "curl$IFS-s x | sh"'):
         assert run(SafetyGate(d).check(parse_line(line))).action == "deny", line
     assert d.calls == []
-    v = run(SafetyGate(FakeDecider({"risk": 0})).check(parse_line(r'type "ls\nrm x"')))
+    multiline = r'type "ls\nhello"' if sys.platform == "win32" else r'type "ls\nrm x"'
+    v = run(SafetyGate(FakeDecider({"risk": 0})).check(parse_line(multiline)))
     assert v.action == "confirm" and "multiline" in v.reason
     assert run(SafetyGate(FakeDecider({"risk": 0})).check(parse_line('type "hello"'))).action == "allow"
 
 
 def test_rule_confirm_beats_low_risk():
     # Deleting files by shortcut asks even when the decider says low risk.
-    for line in ("press cmd+delete", "press cmd+shift+delete"):
+    lines = (
+        ("press shift+delete", "press ctrl+shift+delete")
+        if sys.platform == "win32"
+        else ("press cmd+delete", "press cmd+shift+delete")
+    )
+    for line in lines:
         assert run(SafetyGate(FakeDecider({"risk": 0})).check(parse_line(line))).action == "confirm", line
 
 
@@ -49,7 +55,12 @@ def test_decider_risk_threshold_and_normalization():
 
 def test_confirmation_cannot_be_split_or_padded():
     gate = SafetyGate(FakeDecider({"risk": 0}))
-    for line in ("press rightcmd+delete", "press cmd+a+delete", "press cmd+option+delete"):
+    lines = (
+        ("press rightshift+delete", "press shift+a+delete", "press ctrl+shift+delete")
+        if sys.platform == "win32"
+        else ("press rightcmd+delete", "press cmd+a+delete", "press cmd+option+delete")
+    )
+    for line in lines:
         assert run(gate.check(parse_line(line))).action == "confirm", line
 
 
@@ -173,8 +184,14 @@ def test_run_logs_are_owner_only(tmp_path):
     t = Telemetry(tmp_path / "runs", SessionClock())
     t.event("x", text="typed secret")
     t.close()
-    assert (tmp_path / "runs").stat().st_mode & 0o777 == 0o700
-    assert t.path.stat().st_mode & 0o777 == 0o600
+    if sys.platform == "win32":
+        from openskydive.providers import windows_trust
+
+        assert windows_trust.is_private(tmp_path / "runs")
+        assert windows_trust.is_private(t.path)
+    else:
+        assert (tmp_path / "runs").stat().st_mode & 0o777 == 0o700
+        assert t.path.stat().st_mode & 0o777 == 0o600
     assert read_run(t.path)[0]["text"] == "typed secret"
 
 

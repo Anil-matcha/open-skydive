@@ -131,3 +131,43 @@ def test_codex_trust_checks_untrusted_write_access(desktop, tmp_path, mask, expe
     assert desktop.CloseHandle.call_count == 2
     desktop.GetNamedSecurityInfoW.side_effect = OSError("unavailable")
     assert not trust.safe_owner(tmp_path)
+
+
+def test_codex_trust_accepts_owner_rights_ace(desktop, tmp_path):
+    # os.mkdir(0o700) on Windows 3.13+ grants full control to OWNER RIGHTS
+    # (S-1-3-4) instead of an explicit user SID; the owner is already checked.
+    entry = (ctypes.c_uint32 * 3)(0, 0x40000000, 0)
+    owner = ctypes.create_unicode_buffer("owner")
+    owner_rights = ctypes.create_unicode_buffer("S-1-3-4")
+
+    def token_info(token, kind, data, length, needed):
+        needed._obj.value = ctypes.sizeof(trust._TokenUser)
+        if data is not None:
+            ctypes.cast(data, ctypes.POINTER(trust._TokenUser)).contents.user.sid = 1
+        return True
+
+    def convert(sid, result):
+        sid = getattr(sid, "value", sid)
+        result._obj.value = ctypes.addressof(owner if sid == 1 else owner_rights)
+        return True
+
+    def descriptor(path, kind, flags, user, group, dacl, sacl, result):
+        user._obj.value = 1
+        dacl._obj.value = 2
+        result._obj.value = 3
+        return 0
+
+    def info(dacl, output, size, kind):
+        output._obj.ace_count = 1
+        return True
+
+    def ace(dacl, index, result):
+        result._obj.value = ctypes.addressof(entry)
+        return True
+
+    desktop.GetTokenInformation.side_effect = token_info
+    desktop.ConvertSidToStringSidW.side_effect = convert
+    desktop.GetNamedSecurityInfoW.side_effect = descriptor
+    desktop.GetAclInformation.side_effect = info
+    desktop.GetAce.side_effect = ace
+    assert trust.safe_owner(tmp_path) is True
