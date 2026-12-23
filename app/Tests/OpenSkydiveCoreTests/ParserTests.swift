@@ -53,6 +53,13 @@ import Testing
         #expect(cmd("click 10.6 20.4") == .click(x: 11, y: 20, button: .left, count: 1))
         #expect(cmd(#"type "a\nb""#) == .type(text: "a\nb"))
         #expect(cmd("press cmd++") == .press(keys: ["cmd", "+"]))
+        // A last backtick can be the key itself, not the end of a code span.
+        #expect(cmd("press `") == .press(keys: ["`"]))
+        #expect(cmd("press cmd+`") == .press(keys: ["cmd", "`"]))
+        #expect(cmd("`press cmd+``") == .press(keys: ["cmd", "`"]))
+        #expect(cmd("`press cmd+l`") == .press(keys: ["cmd", "l"]))
+        #expect(cmd("`press cmd++`") == .press(keys: ["cmd", "+"]))
+        #expect(cmd("hold `") == .hold(key: "`"))
     }
 
     @Test func proseIsIgnored() {
