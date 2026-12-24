@@ -43,14 +43,28 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 from collections import deque
 from glob import glob
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Sequence
 
 from .. import __version__
+from ..redact import redact
 from ..user_group import is_private_group
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+
+
+def _log(message: str) -> None:
+    """Write a short, secret-free diagnostic line to stderr (brain.log)."""
+    print(f"[chatgpt] {message}", file=sys.stderr, flush=True)
+
+
+def _error_message(err: Any) -> str:
+    raw = str(err.get("message") or "unknown") if isinstance(err, dict) else str(err or "unknown")
+    return redact(raw)[:200]
+
 
 TOOL_NAME = "openskydive_commands"
 MAX_LINES_PER_CALL = 24
@@ -396,7 +410,9 @@ def mcp_server_names(codex: str, run: Callable[..., Any] = _run, flags: Sequence
 def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
     """The locked-down `codex app-server` command line. Raises ProviderError when
     this Codex cannot be locked down (fail closed)."""
+    t0 = time.monotonic()
     features = available_features(codex, run)
+    t_features = (time.monotonic() - t0) * 1000
     missing = [f for f in REQUIRED_DISABLED if f not in features]
     if missing:
         raise ProviderError(
@@ -404,7 +420,9 @@ def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
             "Update Codex (`codex --version`) and try again."
         )
     flags = [x for f in DISABLE_FEATURES if f in features for x in ("--disable", f)]
+    t1 = time.monotonic()
     names = mcp_server_names(codex, run, flags)
+    t_mcp = (time.monotonic() - t1) * 1000
     if names is None:
         raise ProviderError(MCP_LIST_FAILED)
     argv = [codex, "app-server", *flags, "-c", 'web_search="disabled"']
@@ -415,6 +433,10 @@ def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
                 "it in ~/.codex/config.toml"
             )
         argv += ["-c", f"mcp_servers.{name}.enabled=false"]
+    _log(
+        f"launch prepared: features={len(features)} ({t_features:.0f}ms), "
+        f"disabled_features={len(flags) // 2}, mcp_servers={len(names)} ({t_mcp:.0f}ms)"
+    )
     return argv
 
 
@@ -431,8 +453,9 @@ async def verify_no_mcp(client: "CodexClient", disabled: set[str]) -> None:
     """Ask the running app-server which MCP servers it has. Every one must be a
     server OpenSkydive turned off, with no tools. Anything else, or no answer,
     stops the provider before any thread starts (fail closed)."""
+    t0 = time.monotonic()
     cursor = None
-    for _ in range(50):
+    for page_num in range(1, 51):
         params: dict[str, Any] = {"detail": "toolsAndAuthOnly"}
         if cursor:
             params["cursor"] = cursor
@@ -454,6 +477,7 @@ async def verify_no_mcp(client: "CodexClient", disabled: set[str]) -> None:
                 )
         cursor = page.get("nextCursor")
         if not cursor:
+            _log(f"mcp check ok: pages={page_num} ({(time.monotonic() - t0) * 1000:.0f}ms)")
             return
     raise ProviderError("could not confirm that Codex MCP servers are off (too many pages)")
 
@@ -497,8 +521,10 @@ class ProcessTransport(Transport):
         self.proc: asyncio.subprocess.Process | None = None
         self._err: deque[str] = deque(maxlen=20)
         self._err_task: asyncio.Task | None = None
+        self._write_lock: asyncio.Lock | None = None
 
     async def start(self) -> None:
+        self._write_lock = asyncio.Lock()
         try:
             self.proc = await asyncio.create_subprocess_exec(
                 *self.argv,
@@ -516,7 +542,13 @@ class ProcessTransport(Transport):
 
     async def _drain_stderr(self) -> None:
         assert self.proc and self.proc.stderr
-        while line := await self.proc.stderr.readline():
+        while True:
+            try:
+                line = await self.proc.stderr.readline()
+            except (ValueError, asyncio.LimitOverrunError):
+                continue  # an oversized line must not stop stderr draining and deadlock the pipe
+            if not line:
+                return
             self._err.append(line.decode("utf-8", "replace").rstrip())
 
     def stderr_tail(self) -> str:
@@ -525,11 +557,17 @@ class ProcessTransport(Transport):
     async def send(self, msg: dict) -> None:
         if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
             raise ProviderError("the Codex CLI is not running")
-        self.proc.stdin.write((json.dumps(msg, separators=(",", ":")) + "\n").encode())
-        try:
-            await self.proc.stdin.drain()
-        except (BrokenPipeError, ConnectionResetError) as exc:
-            raise ProviderError("the Codex CLI closed its input") from exc
+        if self._write_lock is None:
+            self._write_lock = asyncio.Lock()
+        payload = (json.dumps(msg, separators=(",", ":")) + "\n").encode()
+        async with self._write_lock:
+            if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
+                raise ProviderError("the Codex CLI is not running")
+            self.proc.stdin.write(payload)
+            try:
+                await self.proc.stdin.drain()
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                raise ProviderError("the Codex CLI closed its input") from exc
 
     async def recv(self) -> dict | None:
         assert self.proc and self.proc.stdout
@@ -584,6 +622,7 @@ class CodexClient:
 
     async def start(self) -> None:
         self._reader = asyncio.create_task(self._read_loop())
+        t0 = time.monotonic()
         await self.request(
             "initialize",
             {
@@ -592,9 +631,15 @@ class CodexClient:
             },
             timeout=30,
         )
+        t_init = (time.monotonic() - t0) * 1000
         await self.t.send({"method": "initialized"})
+        t1 = time.monotonic()
         acct = await self.request("account/read", {}, timeout=30)
+        t_acct = (time.monotonic() - t1) * 1000
         self.account = acct.get("account") if isinstance(acct, dict) else None
+        acct_type = self.account.get("type") if isinstance(self.account, dict) else None
+        safe_type = acct_type if acct_type in ("chatgpt", "apiKey") else ("other" if self.account else "none")
+        _log(f"app-server ready: initialize ({t_init:.0f}ms), account/read={safe_type} ({t_acct:.0f}ms)")
 
     async def _read_loop(self) -> None:
         try:
@@ -639,6 +684,7 @@ class CodexClient:
             msg = await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError as exc:
             self._pending.pop(rid, None)
+            _log(f"request timeout: {method} after {timeout:.0f}s")
             raise ProviderError(f"the Codex CLI did not answer {method} in {timeout:.0f} s") from exc
         if "error" in msg:
             err = msg["error"] if isinstance(msg["error"], dict) else {}
@@ -818,9 +864,12 @@ class ChatGPTProvider:
         max_tokens: int = 800,
     ) -> AsyncIterator[str]:
         self.timing = StreamTiming()
+        t_stream = time.monotonic()
         client = await self._client()
         instructions, items = build_input(messages, images)
+        t0 = time.monotonic()
         started = await client.request("thread/start", self._thread_params(instructions))
+        t_thread = (time.monotonic() - t0) * 1000
         thread_id = str(((started or {}).get("thread") or {}).get("id") or "")
         if not thread_id:
             raise ProviderError("Codex thread/start returned no thread id")
@@ -833,9 +882,15 @@ class ChatGPTProvider:
             turn_params: dict[str, Any] = {"threadId": thread_id, "input": items}
             if self.effort:
                 turn_params["effort"] = self.effort
+            t1 = time.monotonic()
             turn = await client.request("turn/start", turn_params)
+            t_turn = (time.monotonic() - t1) * 1000
             turn_id = str(((turn or {}).get("turn") or {}).get("id") or "")
             self.timing.mark_headers()
+            _log(
+                f"turn started: effort={self.effort or 'default'} "
+                f"images={len(images)} thread/start ({t_thread:.0f}ms) turn/start ({t_turn:.0f}ms)"
+            )
             # A deadline per read, not asyncio.timeout(): that would span the
             # yields below and could cancel the brain's own task.
             deadline = asyncio.get_running_loop().time() + self.turn_timeout_s
@@ -854,6 +909,7 @@ class ChatGPTProvider:
                 if "id" in msg:  # a request from Codex
                     if method == "item/tool/call" and params.get("tool") == TOOL_NAME and not params.get("namespace"):
                         lines = split_lines(params.get("arguments"))
+                        _log(f"tool call: {TOOL_NAME} lines={len(lines)}")
                         await client.reply(
                             msg,
                             {
@@ -883,28 +939,42 @@ class ChatGPTProvider:
                         raise ProviderError(
                             f"Codex started a {kind} step, which OpenSkydive does not allow; the step was stopped"
                         )
+                    _log(f"item/started: type={kind}")
                 elif method == "item/agentMessage/delta":
                     text.append(str(params.get("delta") or ""))
                 elif method == "thread/tokenUsage/updated":
                     last = (params.get("tokenUsage") or {}).get("last") or {}
                     self.timing.input_tokens = last.get("inputTokens", self.timing.input_tokens)
                     self.timing.output_tokens = last.get("outputTokens", self.timing.output_tokens)
-                elif method == "error" and not params.get("willRetry"):
-                    err = params.get("error") or {}
-                    raise ProviderError(f"Codex error: {str(err.get('message') or 'unknown')[:200]}")
+                elif method == "error":
+                    will_retry = bool(params.get("willRetry"))
+                    safe_msg = _error_message(params.get("error"))
+                    _log(f"codex error (willRetry={will_retry}): {safe_msg}")
+                    if not will_retry:
+                        raise ProviderError(f"Codex error: {safe_msg}")
                 elif method == "turn/completed":
                     finished = True
                     t = params.get("turn") or {}
-                    if t.get("status") == "failed":
-                        err = t.get("error") or {}
-                        raise ProviderError(f"Codex turn failed: {str(err.get('message') or 'unknown')[:200]}")
+                    status = str(t.get("status") or "unknown")
+                    _log(
+                        f"turn completed: status={status} elapsed={(time.monotonic() - t_stream) * 1000:.0f}ms "
+                        f"lines={sent_lines} text_chars={sum(len(s) for s in text)} "
+                        f"in={self.timing.input_tokens} out={self.timing.output_tokens}"
+                    )
+                    if status == "failed":
+                        raise ProviderError(f"Codex turn failed: {_error_message(t.get('error'))}")
                     break
             if not sent_lines and "".join(text).strip():
                 # The model wrote its lines as chat text: the parser and the
                 # safety gate decide what they are, as for any text provider.
+                _log(f"turn returned chat text without tool call ({sum(len(s) for s in text)} chars)")
                 self.timing.mark_token()
                 yield "".join(text).strip() + "\n"
         except TimeoutError as exc:
+            _log(
+                f"turn timeout after {self.turn_timeout_s:.0f}s "
+                f"(lines={sent_lines} text_chars={sum(len(s) for s in text)})"
+            )
             raise ProviderError(f"the Codex turn took longer than {self.turn_timeout_s:.0f} s") from exc
         finally:
             client.unsubscribe(thread_id)
