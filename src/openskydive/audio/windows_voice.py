@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 from contextlib import aclosing
 
@@ -166,6 +167,16 @@ async def run_local(lines, brain, text, out):
         return False
 
 
+def mark_task_windows() -> None:
+    """Before any launch: windows that open from here on belong to this task, so
+    capture follows them to their monitor (capture.displays_win.WindowFollower)."""
+    if sys.platform != "win32":
+        return
+    from ..capture.displays_win import FOLLOWER
+
+    FOLLOWER.mark()
+
+
 async def listen(args, cfg, brain, new_brain, voice_plan, out):
     """Only final, addressed speech starts work. A stop request cancels pending action."""
     if args.voice_model:
@@ -213,6 +224,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         nonlocal status
         started = time.monotonic()
         brain.interrupted.clear()
+        mark_task_windows()
         try:
             plan = local_plan(text)
             if plan is None:
@@ -279,6 +291,9 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         current = asyncio.create_task(run(text))
         current.add_done_callback(finished)
 
+    def on_ignored(text):
+        out(f"Ignored, did not sound like a command: {text} (say it as a request, for example start with please)")
+
     def on_error(reason):
         nonlocal status
         status = 3
@@ -296,6 +311,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         prepare_final=SpeechFragments(out),
         on_final=on_final,
         on_error=on_error,
+        on_ignored=on_ignored,
     )
     source = wav_chunks(args.voice_file) if args.voice_file else mic_chunks()
 
@@ -314,6 +330,15 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
             except Exception as exc:
                 out(f"Planner startup failed, will retry on demand: {exc}")
 
+    async def prepare_speech():
+        # Load an on-device speech model now, not on the first command (seconds).
+        warm = getattr(stt, "warm", None)
+        if warm is not None:
+            try:
+                await warm()
+            except Exception as exc:
+                out(f"Speech model preload failed, will load on first use: {type(exc).__name__}")
+
     async def prepare_apps():
         try:
             await asyncio.to_thread(packaged_apps)
@@ -322,6 +347,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
 
     out(f"Listening with {stt.name}. Say stop or press Esc twice to exit.")
     listener = asyncio.create_task(hear())
+    speech = asyncio.create_task(prepare_speech())
     planner = asyncio.create_task(prepare_planner()) if continuous else None
     apps = asyncio.create_task(prepare_apps()) if continuous else None
     try:
@@ -332,7 +358,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
                 break
         return 0 if brain.killswitch.stopped else status
     finally:
-        workers = [worker for worker in (listener, current, planner, apps) if worker is not None]
+        workers = [worker for worker in (listener, current, speech, planner, apps) if worker is not None]
         for worker in workers:
             worker.cancel()
         await asyncio.gather(*workers, return_exceptions=True)

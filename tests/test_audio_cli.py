@@ -125,6 +125,20 @@ def test_voice_pipeline_ignores_background_talk(tmp_path):
     assert intents == [] and [e.kind for e in events][-1] == "ignored"
 
 
+def test_voice_pipeline_reports_ignored_speech(tmp_path):
+    path = tmp_path / "talk.wav"
+    write_wav(path, tone(2.5) + silence(0.8), RATE)
+    finals, ignored = [], []
+    pipe = VoicePipeline(
+        FakeSTT("that was a long meeting"),
+        FakeDecider({"addressed_to_agent": 0.1}),
+        on_final=finals.append,
+        on_ignored=ignored.append,
+    )
+    asyncio.run(pipe.run(wav_chunks(path, realtime=False)))
+    assert finals == [] and ignored == ["that was a long meeting"]
+
+
 def test_voice_pipeline_ignores_speech_when_the_decider_fails(tmp_path):
     path = tmp_path / "talk.wav"
     write_wav(path, tone(0.8) + silence(0.8), RATE)
@@ -402,3 +416,20 @@ def test_speech_model_command_has_a_handler():
     from openskydive.cli import cmd_speech_model
 
     assert build_parser().parse_args(["speech-model", "status"]).func is cmd_speech_model
+
+
+def test_everyday_requests_count_as_commands():
+    from openskydive.decide.local import imperative
+
+    for said in (
+        "turn on dark mode",
+        "minimize the sidebar",
+        "go back to the GitHub tab",
+        "remember that I use Chrome",
+        "forget about my coffee",
+        "merge the pull request",
+        "I want you to reply to Sam",
+    ):
+        assert imperative(said), said
+    for said in ("yeah see you tomorrow", "that was a long meeting", "I had pasta for lunch"):
+        assert not imperative(said), said

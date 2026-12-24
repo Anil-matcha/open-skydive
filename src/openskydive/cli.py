@@ -402,7 +402,8 @@ def doctor_fixes(
     usable = bool(key_vendors) or bool(local_up)
     if not usable and sys.platform == "win32":
         fixes.append(
-            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
+            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell, start Ollama, or use your "
+            "Claude plan (claude auth login, then --provider claudecode:). "
             "For an offline demo run openskydive run --provider fake:demo --text hi"
         )
     elif not usable:
@@ -502,10 +503,17 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
         fix = None
         if missing:
-            fix = (
-                f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
-                "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
-            )
+            needs = f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
+            if sys.platform == "win32":
+                fix = needs + (
+                    "the voice on this computer with an on-device model: openskydive speech-model install "
+                    "parakeet:v3, then --stt parakeet:v3."
+                )
+            else:
+                fix = needs + (
+                    "the voice on this Mac with a local Whisper server: --stt whisper-local "
+                    "(README: Voice that stays on your Mac)."
+                )
         return line, fix
     base = cfg.base_url_unchecked(LOCAL_VENDOR)
     status = asyncio.run((probe or probe_local)(base))
@@ -549,6 +557,34 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     fix = None
     if selected and state in ("signed-out", "unknown"):
         fix = f"The ChatGPT plan is selected but the Codex CLI is {words}. {chatgpt.SIGN_IN_HINT}"
+    return line, fix
+
+
+def claude_plan_check(cfg: Config, find=None, status=None, refused=None) -> tuple[str, str | None]:
+    """(status line, fix or None) for "Use my Claude plan". Runs only
+    `claude auth status` and reports its sign-in category, never its output."""
+    from .providers import claude_code
+
+    claude = (find or claude_code.find_claude)()
+    selected = split_spec(cfg.provider)[0] == "claudecode"
+    if not claude:
+        untrusted = (refused or claude_code.untrusted_claude)()
+        if untrusted:
+            line = f"Claude Code CLI at {untrusted} is not trusted (another account can change it)"
+        else:
+            line = "Claude Code CLI not found (optional: lets OpenSkydive use your Claude plan, provider claudecode:)"
+        return line, (claude_code.not_found_message() if selected else None)
+    state = (status or claude_code.login_status)(claude)
+    words = {
+        "plan": "signed in with a Claude plan",
+        "api-key": "signed in with an API key (not a Claude plan)",
+        "signed-out": "not signed in",
+        "unknown": "sign-in state unknown",
+    }[state]
+    line = f"Claude Code CLI found, {words}" + ("; selected" if selected else "; use it with --provider claudecode:")
+    fix = None
+    if selected and state in ("signed-out", "unknown"):
+        fix = f"The Claude plan is selected but the Claude Code CLI is {words}. {claude_code.SIGN_IN_HINT}"
     return line, fix
 
 
@@ -627,10 +663,14 @@ def cmd_doctor(args) -> int:
     print(f"Voice (speech-to-text): {voice_line}")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print(f"ChatGPT plan: {plan_line}")
+    claude_line, claude_fix = claude_plan_check(cfg)
+    print(f"Claude plan: {claude_line}")
     keys = {vendor for vendor in KEY_ENV_FOR if cfg.has_api_key(vendor)}
     up = _local_up(local)
     if "signed in with ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
+    if "signed in with a Claude plan" in claude_line:
+        up.add("claudecode")  # so is a signed-in Claude plan
     fixes = doctor_fixes(perms, keys, up, cfg, _host_app())
     fixes.extend(app_readiness_fixes)
     if point_fix:
@@ -639,6 +679,8 @@ def cmd_doctor(args) -> int:
         fixes.append(voice_fix)
     if plan_fix:
         fixes.append(plan_fix)
+    if claude_fix:
+        fixes.append(claude_fix)
     for note in doctor_notes(cfg):
         print(f"\nNote: {note}")
     if not fixes:
@@ -699,6 +741,10 @@ async def _run_async(args, cfg: Config) -> int:
         tele.close()
         return 2
     ring = FrameRing(cfg.ring_size)
+    # --display 0 (the default) on Windows: follow the task's window across monitors.
+    follower = None
+    if sys.platform == "win32" and cfg.display == 0:
+        from .capture.displays_win import FOLLOWER as follower
     capturer = Capturer(
         backend,
         display,
@@ -708,6 +754,7 @@ async def _run_async(args, cfg: Config) -> int:
         max_edge=cfg.max_edge,
         jpeg_quality=cfg.jpeg_quality,
         gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+        follow=follower.pick if follower else None,
     )
     unit = "px" if sys.platform == "win32" else "pt"
     out(
@@ -787,6 +834,7 @@ async def _run_async(args, cfg: Config) -> int:
             max_edge=cfg.max_edge,
             jpeg_quality=cfg.jpeg_quality,
             gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+            follow=follower.pick if follower else None,
         ).start()
         try:
             return await brain.run(text)
@@ -853,6 +901,8 @@ async def _run_async(args, cfg: Config) -> int:
             out("nothing to do: pass --text or --voice/--voice-file")
             return 2
         out(f"task: {task_text}")
+        if follower:
+            follower.mark()
         result = await brain.run(task_text)
     except KeyboardInterrupt:
         killswitch.trigger("Ctrl+C")

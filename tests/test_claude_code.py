@@ -42,6 +42,71 @@ def test_argv_is_locked_down():
     assert "--tools" in argv and argv[argv.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in argv and "--no-session-persistence" in argv
     assert argv[argv.index("--model") + 1] == "sonnet"
+    # No user or project settings: their hooks and plugins never run with the planner.
+    assert "--setting-sources" in argv and argv[argv.index("--setting-sources") + 1] == ""
+
+
+def test_untrusted_cli_is_named_in_the_error(tmp_path, monkeypatch):
+    exe = tmp_path / "claude.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(cc, "_candidate_dirs", lambda home: [str(tmp_path)])
+    monkeypatch.setattr(cc, "trusted_executable", lambda p: None)
+    env = {"PATH": ""}
+    assert cc.find_claude(env=env, home=tmp_path) is None
+    msg = cc.not_found_message(env=env, home=tmp_path)
+    assert str(tmp_path) in msg and "OPENSKYDIVE_CLAUDE_BIN" in msg and "another account" in msg
+
+
+def test_missing_cli_keeps_the_install_hint(tmp_path, monkeypatch):
+    monkeypatch.setattr(cc, "_candidate_dirs", lambda home: [str(tmp_path)])
+    assert cc.not_found_message(env={"PATH": ""}, home=tmp_path) == cc.INSTALL_HINT
+
+
+def test_login_status_reads_only_the_sign_in_category():
+    def ran(payload, code=0):
+        return lambda argv: types.SimpleNamespace(returncode=code, stdout=json.dumps(payload), stderr="")
+
+    assert cc.login_status("claude", ran({"loggedIn": True, "authMethod": "claude.ai"})) == "plan"
+    assert cc.login_status("claude", ran({"loggedIn": True, "authMethod": "api_key"})) == "api-key"
+    assert cc.login_status("claude", ran({"loggedIn": False, "authMethod": "none"})) == "signed-out"
+    assert cc.login_status("claude", lambda argv: None) == "unknown"
+    assert cc.login_status("claude", lambda argv: types.SimpleNamespace(stdout="not json")) == "unknown"
+
+
+def test_doctor_counts_a_signed_in_claude_plan():
+    from openskydive.cli import claude_plan_check
+    from openskydive.config import Config
+
+    cfg = Config(provider="claudecode:")
+    line, fix = claude_plan_check(cfg, find=lambda: "/x/claude", status=lambda c: "plan")
+    assert "signed in with a Claude plan" in line and fix is None
+    line, fix = claude_plan_check(cfg, find=lambda: "/x/claude", status=lambda c: "signed-out")
+    assert "not signed in" in line and "claude auth login" in fix
+    line, fix = claude_plan_check(cfg, find=lambda: None, refused=lambda: r"C:\Users\me\.local\bin\claude.exe")
+    assert "not trusted" in line and fix
+
+
+def test_temp_folder_cleanup_errors_do_not_fail_a_turn(tmp_path, monkeypatch):
+    seen = {}
+    real = cc.tempfile.TemporaryDirectory
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cc.tempfile, "TemporaryDirectory", spy)
+    script = tmp_path / "fake_claude.py"
+    script.write_text(
+        "import json, sys\nsys.stdin.readline()\nprint(json.dumps({'type': 'result', 'result': 'done \\\"ok\\\"'}))\n"
+    )
+    monkeypatch.setattr(cc, "find_claude", lambda: sys.executable)
+    monkeypatch.setattr(cc, "build_argv", lambda _exe, _model, _system: [sys.executable, str(script)])
+
+    async def drain():
+        return "".join([c async for c in cc.ClaudeCodeProvider().stream([Message("user", "go")])])
+
+    assert "done" in asyncio.run(drain())
+    assert seen.get("ignore_cleanup_errors") is True
 
 
 def test_user_message_has_image_block():

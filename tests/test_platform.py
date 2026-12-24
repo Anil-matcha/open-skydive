@@ -124,3 +124,10 @@ def test_a_windows_session_plans_ctrl_end_to_end():
 
     lines = asyncio.run(run())
     assert lines == ["press control+="], lines
+
+
+@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+def test_prompts_ask_for_short_waits(platform):
+    p = system_prompt(platform=platform)
+    assert "Keep waits short (300 to 800 ms)" in p
+    assert "Write done as soon as the screen shows the task is complete." in p

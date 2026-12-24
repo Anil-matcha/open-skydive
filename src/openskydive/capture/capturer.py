@@ -30,6 +30,7 @@ class Capturer:
         jpeg_quality: int = 70,
         gate: ChangeGate | None = None,
         on_frame: Callable[[Frame], None] | None = None,
+        follow: Callable[[DisplayGeometry], DisplayGeometry] | None = None,
     ):
         self.backend = backend
         self.display = display
@@ -40,12 +41,16 @@ class Capturer:
         self.jpeg_quality = jpeg_quality
         self.gate = gate or ChangeGate()
         self.on_frame = on_frame
+        # Picks the display for each grab (multi-monitor Windows); None keeps `display`.
+        self.follow = follow
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.stats = {"grabs": 0, "kept": 0, "errors": 0, "grab_ms": 0.0, "encode_ms": 0.0}
         self.last_error: str | None = None
 
     def capture_once(self) -> Frame | None:
+        if self.follow is not None:
+            self.display = self.follow(self.display)
         t = self.clock.now()
         t0 = time.monotonic()
         img: Image.Image = self.backend.grab(self.display, self.max_edge)
