@@ -142,6 +142,8 @@ Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, 
 
 App-only notes are managed in **Settings > Privacy > Memory** on macOS. They are sent only when Private mode targets the matching app. The Windows client manages notes with `openskydive-windows notes set|list|remove` and applies them only when launched with the matching `--private APP` target.
 
+On the command line, `run --memory` keeps stated preferences, lessons and recent tasks with their steps in `~/.openskydive/memory.md`, a Markdown file you can read, edit or delete. Say "remember that ..." or "forget ..." to change it. Typed text and anything that looks like a password or key is never stored, and dry runs read it without writing.
+
 On Windows, open **OpenSkydive** from the Start menu. On Linux, launch the
 OpenSkydive AppImage from your desktop environment. The task window can start
 the bundled brain, preview a task in Dry run or Guide, and run Background mode
