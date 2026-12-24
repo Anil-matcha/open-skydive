@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import uuid
 from collections.abc import Iterator
@@ -29,7 +30,12 @@ class Telemetry:
             d = Path(runs_dir)
             # Typed text lands here: a new runs dir and every log are owner-only.
             # An existing dir keeps the mode its owner gave it.
-            d.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if sys.platform == "win32":
+                from .providers import windows_trust
+
+                windows_trust.create_private_dir(d)
+            else:
+                d.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.path = d / f"{self.session_id}.jsonl"
             fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
             self._fh = os.fdopen(fd, "a", encoding="utf-8")

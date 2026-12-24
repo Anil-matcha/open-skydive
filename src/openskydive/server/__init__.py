@@ -29,6 +29,9 @@ def socket_path(port):
     directory = Path.home() / ".openskydive"
     if sys.platform == "win32":
         directory.mkdir(parents=True, exist_ok=True)
+        from ..providers import windows_trust
+
+        windows_trust.ensure_private_dir(directory)
         return directory / f"control-{port}.json"
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.stat()

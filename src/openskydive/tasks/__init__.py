@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,7 +44,13 @@ class TaskStore:
     def __init__(self, path: str | Path = ":memory:", session: str = ""):
         if str(path) != ":memory:":
             # Private like the brain's control socket, which shares this folder.
-            Path(path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            parent = Path(path).parent
+            if sys.platform == "win32":
+                from ..providers import windows_trust
+
+                windows_trust.create_private_dir(parent)
+            else:
+                parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
         self.session = session

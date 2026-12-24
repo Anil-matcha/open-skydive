@@ -18,12 +18,20 @@ _TOKEN_USER = 1
 _SE_FILE_OBJECT = 1
 _OWNER_SECURITY_INFORMATION = 0x1
 _DACL_SECURITY_INFORMATION = 0x4
+_PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
+_SDDL_REVISION_1 = 1
+_PRIVATE_SDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
 _ACL_SIZE_INFORMATION = 2
 
 _TRUSTED_SIDS = {
     "S-1-5-18",  # Local System
     "S-1-5-32-544",  # Built-in Administrators
 }
+
+# OWNER RIGHTS: an ACE granted to whoever owns the object (os.mkdir(0o700) on
+# Windows 3.13+ uses it instead of an explicit user SID). The owner is checked
+# separately below, so it is exactly as trusted as the owner.
+_OWNER_RIGHTS_SID = "S-1-3-4"
 
 # Rights that can modify a file, its DACL/owner, or replace a child in a
 # directory. Generic and maximum-allowed bits are treated as write access.
@@ -99,6 +107,30 @@ def _apis():
     advapi32.GetAclInformation.restype = wintypes.BOOL
     advapi32.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
     advapi32.GetAce.restype = wintypes.BOOL
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.ULONG),
+    ]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    advapi32.GetSecurityDescriptorDacl.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.BOOL),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.BOOL),
+    ]
+    advapi32.GetSecurityDescriptorDacl.restype = wintypes.BOOL
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
     return kernel32, advapi32
 
 
@@ -152,54 +184,7 @@ def _ace_sid_offset(ace_address: int, ace_type: int) -> int:
 def _safe_acl(path: Path) -> bool:
     """True only when trusted owners and principals control path modifications."""
     try:
-        kernel32, advapi32 = _apis()
-        user_sid = _current_user_sid()
-        owner = ctypes.c_void_p()
-        dacl = ctypes.c_void_p()
-        descriptor = ctypes.c_void_p()
-        result = advapi32.GetNamedSecurityInfoW(
-            str(path),
-            _SE_FILE_OBJECT,
-            _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
-            ctypes.byref(owner),
-            None,
-            ctypes.byref(dacl),
-            None,
-            ctypes.byref(descriptor),
-        )
-        if result:
-            raise OSError(result, "GetNamedSecurityInfoW failed", str(path))
-        try:
-            owner_sid = _sid_string(advapi32, kernel32, owner)
-            if owner_sid not in ({user_sid} | _TRUSTED_SIDS):
-                return False
-            # A NULL DACL grants full access to everyone; fail closed.
-            if not dacl.value:
-                return False
-            info = _AclSizeInformation()
-            if not advapi32.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), _ACL_SIZE_INFORMATION):
-                raise ctypes.WinError(ctypes.get_last_error())
-            for index in range(info.ace_count):
-                ace = ctypes.c_void_p()
-                if not advapi32.GetAce(dacl, index, ctypes.byref(ace)):
-                    raise ctypes.WinError(ctypes.get_last_error())
-                address = ace.value
-                ace_type = ctypes.c_ubyte.from_address(address).value
-                if ace_type in _DENY_ACE_TYPES or ace_type in _NON_ACCESS_ACE_TYPES:
-                    continue
-                if ace_type not in _ALLOW_ACE_TYPES:
-                    return False  # unknown ACE semantics must not authorize a launch
-                mask = ctypes.c_uint32.from_address(address + 4).value
-                if not mask & _WRITE_MASK:
-                    continue
-                sid_offset = _ace_sid_offset(address, ace_type)
-                principal_sid = _sid_string(advapi32, kernel32, ctypes.c_void_p(address + sid_offset))
-                if principal_sid not in ({user_sid} | _TRUSTED_SIDS):
-                    return False
-            return True
-        finally:
-            if descriptor.value:
-                kernel32.LocalFree(descriptor)
+        return _scan(path) in ("private", "readable")
     except (AttributeError, OSError, TypeError, ValueError):
         return False
 
@@ -207,3 +192,117 @@ def _safe_acl(path: Path) -> bool:
 def safe_owner(path: Path) -> bool:
     """Windows implementation of the provider's executable trust predicate."""
     return _safe_acl(path)
+
+
+def _scan(path: Path) -> str:
+    """Classify a data path: private, readable (others may only read), writable or foreign."""
+    kernel32, advapi32 = _apis()
+    user_sid = _current_user_sid()
+    owner = ctypes.c_void_p()
+    dacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    result = advapi32.GetNamedSecurityInfoW(
+        str(path),
+        _SE_FILE_OBJECT,
+        _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
+        ctypes.byref(owner),
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(descriptor),
+    )
+    if result:
+        raise OSError(result, "GetNamedSecurityInfoW failed", str(path))
+    try:
+        if _sid_string(advapi32, kernel32, owner) not in ({user_sid} | _TRUSTED_SIDS):
+            return "foreign"
+        # A NULL DACL grants full access to everyone; fail closed.
+        if not dacl.value:
+            return "writable"
+        info = _AclSizeInformation()
+        if not advapi32.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), _ACL_SIZE_INFORMATION):
+            raise ctypes.WinError(ctypes.get_last_error())
+        readable = False
+        for index in range(info.ace_count):
+            ace = ctypes.c_void_p()
+            if not advapi32.GetAce(dacl, index, ctypes.byref(ace)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            address = ace.value
+            ace_type = ctypes.c_ubyte.from_address(address).value
+            if ace_type in _DENY_ACE_TYPES or ace_type in _NON_ACCESS_ACE_TYPES:
+                continue
+            if ace_type not in _ALLOW_ACE_TYPES:
+                return "writable"  # unknown ACE semantics must not authorize privacy
+            mask = ctypes.c_uint32.from_address(address + 4).value
+            sid_offset = _ace_sid_offset(address, ace_type)
+            principal_sid = _sid_string(advapi32, kernel32, ctypes.c_void_p(address + sid_offset))
+            if principal_sid in ({user_sid} | _TRUSTED_SIDS | {_OWNER_RIGHTS_SID}):
+                continue
+            if mask & _WRITE_MASK:
+                return "writable"
+            readable = True
+        return "readable" if readable else "private"
+    finally:
+        if descriptor.value:
+            kernel32.LocalFree(descriptor)
+
+
+def is_private(path: Path) -> bool:
+    """True only when the owner is trusted and no other principal has access."""
+    try:
+        return _scan(path) == "private"
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def restrict(path: Path) -> None:
+    """Replace a directory's DACL with the protected owner-only DACL of 0o700."""
+    kernel32, advapi32 = _apis()
+    descriptor = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        _PRIVATE_SDDL, _SDDL_REVISION_1, ctypes.byref(descriptor), None
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        present = wintypes.BOOL()
+        dacl = ctypes.c_void_p()
+        defaulted = wintypes.BOOL()
+        if not advapi32.GetSecurityDescriptorDacl(
+            descriptor, ctypes.byref(present), ctypes.byref(dacl), ctypes.byref(defaulted)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not present.value:
+            raise ValueError("private SDDL has no DACL")
+        result = advapi32.SetNamedSecurityInfoW(
+            str(path),
+            _SE_FILE_OBJECT,
+            _DACL_SECURITY_INFORMATION | _PROTECTED_DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            dacl,
+            None,
+        )
+        if result:
+            raise OSError(result, "SetNamedSecurityInfoW failed", str(path))
+    finally:
+        if descriptor.value:
+            kernel32.LocalFree(descriptor)
+
+
+def create_private_dir(path: Path) -> None:
+    """Create a directory with owner-only rights; an existing directory is kept as is."""
+    if path.exists():
+        return
+    path.mkdir(parents=True, exist_ok=True)
+    restrict(path)
+
+
+def ensure_private_dir(path: Path) -> None:
+    """Refuse a directory anyone else can write; tighten one they can only read."""
+    state = _scan(path)
+    if state in ("foreign", "writable"):
+        raise PermissionError(f"{path} must be private (owner-only ACL)")
+    if state == "readable":
+        restrict(path)
+        if _scan(path) != "private":
+            raise PermissionError(f"{path} must be private (owner-only ACL)")
