@@ -65,6 +65,7 @@ def _error_message(err: Any) -> str:
     raw = str(err.get("message") or "unknown") if isinstance(err, dict) else str(err or "unknown")
     return redact(raw)[:200]
 
+
 TOOL_NAME = "openskydive_commands"
 MAX_LINES_PER_CALL = 24
 MAX_LINE_CHARS = 2000
