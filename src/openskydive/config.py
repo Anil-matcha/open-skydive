@@ -47,6 +47,9 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "ollama": "http://localhost:11434/v1",
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
+    # Rapid-MLX (`rapid-mlx serve <model> --port 8000`) shares vLLM's default port; doctor
+    # tells the two apart by the `owned_by` field of /models.
+    "rapid-mlx": "http://127.0.0.1:8000/v1",
     "openai-compatible": "http://localhost:8000/v1",
     "nemotron": "http://127.0.0.1:8000/v1",
     # Local Whisper server for speech-to-text (README: Voice that stays on your Mac). Loopback only:

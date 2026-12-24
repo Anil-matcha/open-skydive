@@ -46,3 +46,35 @@ def test_local_servers_loopback_does_not_hit_proxy(monkeypatch):
     )
     assert seen_trust_env == [False, True]
     assert all(not msg.startswith("reachable") for msg in status.values())
+
+
+def _port_8000_owned_by(owner):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8000:
+            models = [
+                {"id": "m", "object": "model", "owned_by": owner},
+                {"id": "r", "object": "model", "owned_by": owner},
+            ]
+            return httpx.Response(200, json={"object": "list", "data": models})
+        return httpx.Response(503, text="Service Unavailable")
+
+    return httpx.MockTransport(handler)
+
+
+def test_local_servers_tell_rapid_mlx_and_vllm_apart_on_port_8000():
+    cfg = Config()
+    vllm, rapid = cfg.base_url("vllm"), cfg.base_url("rapid-mlx")
+
+    status = dict(asyncio.run(_local_servers(cfg, transport=_port_8000_owned_by("rapid-mlx"))))
+    assert status["rapid-mlx"] == f"reachable at {rapid} (2 models)"
+    assert status["vllm"] == f"reachable at {vllm} (2 models, served by Rapid-MLX: use --provider rapid-mlx:<model>)"
+
+    status = dict(asyncio.run(_local_servers(cfg, transport=_port_8000_owned_by("vllm"))))
+    assert status["vllm"] == f"reachable at {vllm} (2 models)"
+    assert status["rapid-mlx"] == f"reachable at {rapid} (2 models, served by vLLM: use --provider vllm:<model>)"
+
+    # A server that names neither, or sends a non-string owner, keeps the plain line on both rows.
+    for owner in ("organization_owner", ["rapid-mlx"]):
+        status = dict(asyncio.run(_local_servers(cfg, transport=_port_8000_owned_by(owner))))
+        assert status["vllm"] == f"reachable at {vllm} (2 models)"
+        assert status["rapid-mlx"] == f"reachable at {rapid} (2 models)"

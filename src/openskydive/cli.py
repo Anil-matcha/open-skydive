@@ -69,6 +69,7 @@ def _key_vendor(spec: str) -> str | None:
         "ollama",
         "lmstudio",
         "vllm",
+        "rapid-mlx",
         "openai-compatible",
         "nemotron",
         "whisper-local",
@@ -198,7 +199,11 @@ def _is_loopback(url: str) -> bool:
         return False
 
 
-def _local_server_status(r, url: str) -> str:
+# `owned_by` that /models reports, per local server that shares a default port with another.
+SERVER_OWNERS = {"vllm": "vllm", "rapid-mlx": "rapid-mlx"}
+
+
+def _local_server_status(r, url: str, vendor: str = "") -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
     try:
@@ -212,6 +217,11 @@ def _local_server_status(r, url: str) -> str:
         return f"reachable at {url} (0 models)"
     if not isinstance(data, list):
         return f"unexpected response ({url})"
+    owners = {o for m in data if isinstance(m, dict) and isinstance(o := m.get("owned_by"), str)}
+    other = next((v for v, o in SERVER_OWNERS.items() if v != vendor and o in owners), None)
+    if vendor in SERVER_OWNERS and other and SERVER_OWNERS[vendor] not in owners:
+        name = LOCAL_SERVERS[other][0]
+        return f"reachable at {url} ({len(data)} models, served by {name}: use --provider {other}:<model>)"
     return f"reachable at {url} ({len(data)} models)"
 
 
@@ -224,7 +234,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
         httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
     ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
+        for vendor in ("ollama", "lmstudio", "vllm", "rapid-mlx"):
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
@@ -233,7 +243,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
             c = local_c if _is_loopback(url) else remote_c
             try:
                 r = await c.get(f"{url}/models")
-                out.append((vendor, _local_server_status(r, url)))
+                out.append((vendor, _local_server_status(r, url, vendor)))
             except Exception:
                 out.append((vendor, f"not running ({url})"))
     return out
@@ -243,6 +253,7 @@ LOCAL_SERVERS = {
     "ollama": ("Ollama", "ollama serve"),
     "lmstudio": ("LM Studio", "start the server in LM Studio"),
     "vllm": ("vLLM", "vllm serve <model>"),
+    "rapid-mlx": ("Rapid-MLX", "rapid-mlx serve <model> --port 8000"),
 }
 
 
