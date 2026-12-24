@@ -53,6 +53,7 @@ public enum Disclosure {
         case "openai", "openai-decisions", "decisions": return "OpenAI"
         case "gemini", "gemini-decision": return "Google"
         case "jev", "typesafe": return "TypeSafe"
+        case "clef": return "Cloudflare"
         case "nemotron": return "your Nemotron server"
         default: return nil
         }

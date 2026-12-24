@@ -70,10 +70,13 @@ The safety decision backend can be set with `--decider` or `decider` in
 
 ```bash
 openskydive run --decider gemini-decision:gemini-decision-2 --text "open Notepad"
+openskydive run --decider clef:clef-flash --text "open Notepad"  # Cloudflare Workers AI
 openskydive run --decider nemotron --text "open Notepad"  # local System One endpoint; text only
 ```
 
 Gemini Decisions uses `GEMINI_API_KEY` and can inspect the current frame.
+Clef uses `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers AI
+permission) and sends the current frame to Cloudflare.
 Nemotron uses `base_urls.nemotron` (default `http://127.0.0.1:8000/v1`), needs
 no key, and never sends screenshots; it combines its risk score with the local
 safety check. Its visual Live `check` tool is unavailable. The macOS app names
