@@ -133,6 +133,8 @@ import Testing
         // A DeepSeek model routed through OpenRouter names both.
         #expect(Disclosure.recipients(provider: "OpenRouter", model: "deepseek/deepseek-chat", liveProvider: nil, openAIKey: false)
             == ["OpenRouter (DeepSeek model)"])
+        #expect(Disclosure.recipients(provider: "TrustedRouter", model: "deepseek/deepseek-v4-flash", liveProvider: nil, openAIKey: false)
+            == ["TrustedRouter (DeepSeek model)"])
     }
 
     /// Turning Live on adds the Live model's company: the accepted set does

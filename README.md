@@ -40,7 +40,7 @@ Pick one in onboarding or Settings, or on the command line with `--provider vend
 |---|---|
 | A ChatGPT plan | `chatgpt:` (runs your signed-in Codex CLI, `codex login`) |
 | A Claude plan | `claudecode:` (runs your signed-in Claude Code CLI, `claude auth login`) |
-| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `trustedrouter:`, `deepseek:` |
 | Nothing to send to the cloud | `ollama:`, `lmstudio:`, `vllm:`, `rapid-mlx:` or any OpenAI-compatible server |
 | Just curious | `fake:` / Demo, a scripted model that never acts |
 
