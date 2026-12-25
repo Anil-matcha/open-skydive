@@ -1,4 +1,4 @@
-"""Live model catalogs (OpenRouter, Vercel AI Gateway) filtered to models that
+"""Live model catalogs (OpenRouter, TrustedRouter, Vercel AI Gateway) filtered to models that
 can drive OpenSkydive: they take images and call tools.
 
 The catalog request is a plain GET of the public model list: no key, no
@@ -28,7 +28,7 @@ import httpx
 
 from .config import Config
 
-CATALOG_VENDORS = ("openrouter", "vercel")
+CATALOG_VENDORS = ("openrouter", "trustedrouter", "vercel")
 TTL_S = 24 * 3600
 TIMEOUT = httpx.Timeout(15.0)
 USER_AGENT = "openskydive-catalog/1"
@@ -101,7 +101,11 @@ def _vercel(entry: dict[str, Any]) -> Model | None:
     )
 
 
-PARSERS: dict[str, Callable[[dict[str, Any]], Model | None]] = {"openrouter": _openrouter, "vercel": _vercel}
+PARSERS: dict[str, Callable[[dict[str, Any]], Model | None]] = {
+    "openrouter": _openrouter,
+    "trustedrouter": _openrouter,  # same list format
+    "vercel": _vercel,
+}
 
 
 def parse(vendor: str, body: Any) -> list[Model]:

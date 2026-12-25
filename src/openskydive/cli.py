@@ -20,6 +20,7 @@ DEFAULT_PING_MODELS = {
     "anthropic": "anthropic:claude-haiku-5-5",
     "gemini": "gemini:gemini-3.1-flash-lite",
     "openrouter": "openrouter:google/gemini-3.1-flash-lite",
+    "trustedrouter": "trustedrouter:google/gemini-3.1-flash-lite",
     "deepseek": "deepseek:deepseek-flash",
 }
 
@@ -267,6 +268,7 @@ KEY_ENV_FOR = {
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "trustedrouter": "TRUSTEDROUTER_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
 }
@@ -277,6 +279,7 @@ KEY_ENV_FOR = {
 APP_ID = "ai.openskydive.app"
 APP_PROVIDERS = {
     "openrouter": "openrouter",
+    "trustedrouter": "trustedrouter",
     "openai": "openai",
     "anthropic": "anthropic",
     "gemini": "gemini",
@@ -606,6 +609,7 @@ def cmd_doctor(args) -> int:
         "anthropic",
         "gemini",
         "openrouter",
+        "trustedrouter",
         "deepseek",
         "vercel",
         "openai-compatible",
@@ -1184,7 +1188,7 @@ def cmd_key_check(args) -> int:
     elif args.vendor == "gemini":
         url = f"{base}/models"
         headers["x-goog-api-key"] = key
-    elif args.vendor == "openrouter":
+    elif args.vendor in ("openrouter", "trustedrouter"):  # their /models is public and accepts any key
         url = f"{base}/key"
         headers["authorization"] = f"Bearer {key}"
     else:
@@ -1295,9 +1299,14 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
+    m = sub.add_parser(
+        "models",
+        help="list a provider's public models (OpenRouter, TrustedRouter, Vercel AI Gateway); no key is sent",
+    )
     m.add_argument("--config", help="TOML config path")
-    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel"])
+    m.add_argument(
+        "--provider", dest="catalog_vendor", required=True, choices=["openrouter", "trustedrouter", "vercel"]
+    )
     m.add_argument("--vision", action="store_true", help="only models that take images")
     m.add_argument("--tools", action="store_true", help="only models that call tools")
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")
@@ -1307,7 +1316,9 @@ def build_parser() -> argparse.ArgumentParser:
     key_check = sub.add_parser("key-check", help="check an API key without sending a model prompt")
     common(key_check)
     key_check.add_argument(
-        "--vendor", required=True, choices=["openai", "anthropic", "gemini", "openrouter", "deepseek"]
+        "--vendor",
+        required=True,
+        choices=["openai", "anthropic", "gemini", "openrouter", "trustedrouter", "deepseek"],
     )
     key_check.set_defaults(func=cmd_key_check)
 
