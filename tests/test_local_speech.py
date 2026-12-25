@@ -3,9 +3,11 @@
 import asyncio
 import array
 import hashlib
+import signal
 import sys
 import types
 from pathlib import Path
+from unittest.mock import ANY, create_autospec
 
 import httpx
 import pytest
@@ -318,3 +320,80 @@ def test_cli_speech_model_status_dispatches(monkeypatch, capsys):
     assert cli.main(["speech-model", "status"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines == [f"{spec} missing" for spec in speech.MODELS]
+
+
+@pytest.fixture
+def speech_cli(monkeypatch, tmp_path):
+    """Isolate model operations and restore the CLI's SIGTERM handler after each test."""
+    from openskydive import cli
+
+    monkeypatch.setenv("OPENSKYDIVE_MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr(speech, "python_supported", lambda: True)
+    monkeypatch.setattr(speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(speech, "install", create_autospec(speech.install))
+    monkeypatch.setattr(speech, "remove", create_autospec(speech.remove))
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        yield cli.main
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _read_progress(capsys, terminal=None):
+    """Read complete progress lines and check the final event when expected."""
+    output = capsys.readouterr().out
+    assert output.endswith("\n")
+    lines = output.splitlines()
+    if terminal is not None:
+        assert lines.pop() == terminal
+    assert all(line.startswith("progress ") for line in lines)
+    return [float(line.removeprefix("progress ")) for line in lines]
+
+
+def test_cli_speech_model_install(speech_cli, capsys):
+    """Forward progress as it happens, before reporting success."""
+
+    def install(spec, progress):
+        assert spec == "whisper:small"
+        previous = 0.0
+        # Check early and late updates, including a fraction that exposes rounding to whole percentages.
+        for fraction in (0.25, 0.4375, 0.95):
+            progress(fraction)
+            for value in _read_progress(capsys):
+                assert previous <= value <= 1
+                previous = value
+            assert previous == pytest.approx(fraction, abs=0.001)
+
+    speech.install.side_effect = install
+    assert speech_cli(["speech-model", "install", "whisper:small"]) == 0
+    speech.install.assert_called_once()
+    speech.remove.assert_not_called()
+    assert _read_progress(capsys, "ready") == [1.0]
+
+
+@pytest.mark.parametrize("runtime_available", [True, False], ids=["with-runtime", "without-runtime"])
+def test_cli_speech_model_remove(monkeypatch, speech_cli, capsys, runtime_available):
+    """Remove only the requested model regardless of runtime availability."""
+    monkeypatch.setattr(speech, "runtime_available", lambda: runtime_available)
+    assert speech_cli(["speech-model", "remove", "whisper:turbo"]) == 0
+    speech.remove.assert_called_once_with("whisper:turbo")
+    speech.install.assert_not_called()
+    assert capsys.readouterr().out == "missing\n"
+
+
+def test_cli_speech_model_status_needs_runtime(monkeypatch, speech_cli, capsys):
+    """Report a missing runtime without changing installed models."""
+    monkeypatch.setattr(speech, "runtime_available", lambda: False)
+    assert speech_cli(["speech-model", "status"]) == 0
+    speech.install.assert_not_called()
+    speech.remove.assert_not_called()
+    assert capsys.readouterr().out == "needs-runtime\n"
+
+
+def test_cli_speech_model_install_failure(speech_cli, capsys):
+    """Report the original error without retrying or claiming success."""
+    speech.install.side_effect = speech.LocalSpeechError("permission denied")
+    assert speech_cli(["speech-model", "install", "canary:180m-flash"]) == 1
+    speech.install.assert_called_once_with("canary:180m-flash", progress=ANY)
+    speech.remove.assert_not_called()
+    _read_progress(capsys, "error permission denied")
