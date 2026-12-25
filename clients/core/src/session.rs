@@ -6,13 +6,14 @@
 //! client without UI, Esc twice stops everything.
 
 use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
-use crate::lines::{self, Line};
+use crate::backend::{AxAction, Backends, Overlay, Shape};
+use crate::lines::{self, Line, Mark};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
@@ -49,6 +50,18 @@ impl ClientConfig {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// A question put to the user (an OS dialog), answered later. The session
+/// keeps the brain connection alive and watches for Esc twice while it waits.
+pub struct Question {
+    /// true approves; a dropped sender denies.
+    pub answer: Receiver<bool>,
+    /// Close the question unanswered (Esc twice, or the brain stopped waiting).
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Puts one `confirm.request` to the user. Used only with [`ConfirmPolicy::Ask`].
+pub type Confirmer = Box<dyn FnMut(&ConfirmRequest) -> Question>;
+
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 
@@ -67,11 +80,17 @@ pub struct Client<T: Transport> {
     table_serial: u32,
     arbiter: InputArbiter,
     in_flight: Vec<String>,
+    /// Brain messages that arrived while a confirmation was open, handled next.
+    backlog: VecDeque<String>,
     stopped: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// How to ask the user about a confirmation (`ConfirmPolicy::Ask`).
+    confirmer: Option<Confirmer>,
+    /// Where Guide's drawings go; without one they are acknowledged as no input.
+    overlay: Option<Box<dyn Overlay>>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -97,8 +116,11 @@ impl<T: Transport> Client<T> {
             table_serial: 0,
             arbiter: InputArbiter::new(),
             in_flight: Vec::new(),
+            backlog: VecDeque::new(),
             stopped: false,
             monitor: None,
+            confirmer: None,
+            overlay: None,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -272,10 +294,13 @@ impl<T: Transport> Client<T> {
 
     /// Receive and handle at most one message.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
-        let text = match self.t.recv(timeout)? {
-            None | Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
-            Some(Incoming::Closed) => return Err("brain closed the session".into()),
-            Some(Incoming::Text(t)) => t,
+        let text = match self.backlog.pop_front() {
+            Some(t) => t,
+            None => match self.t.recv(timeout)? {
+                None | Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
+                Some(Incoming::Closed) => return Err("brain closed the session".into()),
+                Some(Incoming::Text(t)) => t,
+            },
         };
         let event = BrainEvent::parse(&text)?;
         self.handle(&event)?;
@@ -313,7 +338,16 @@ impl<T: Transport> Client<T> {
                 self.send(ev::COMMAND_RESULTS, &CommandResults { results })?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
+                let approved = !self.stopped
+                    && match self.cfg.confirm {
+                        ConfirmPolicy::Approve => true,
+                        ConfirmPolicy::Deny => false,
+                        ConfirmPolicy::Ask => match self.confirmer.as_mut().map(|ask| ask(r)) {
+                            Some(question) => self.wait_for_answer(question, r.countdown_s)?,
+                            None => false,
+                        },
+                    };
+                let approved = approved && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
                 self.send(
                     ev::CONFIRM_REPLY,
@@ -377,6 +411,9 @@ impl<T: Transport> Client<T> {
             return Err("bad_command: stopped by the user".into());
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        if let Line::Draw(mark) = &line {
+            return self.draw(c, mark);
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -449,6 +486,124 @@ impl<T: Transport> Client<T> {
     /// every command.
     pub fn set_user_monitor(&mut self, monitor: UserMonitor) {
         self.monitor = Some(monitor);
+    }
+
+    /// How to ask the user about confirmations under [`ConfirmPolicy::Ask`].
+    pub fn set_confirmer(&mut self, confirmer: Confirmer) {
+        self.confirmer = Some(confirmer);
+    }
+
+    /// Where Guide's drawings go (an OS overlay above every window).
+    pub fn set_overlay(&mut self, overlay: Box<dyn Overlay>) {
+        self.overlay = Some(overlay);
+    }
+
+    /// Let old drawings fade; true while any is still on screen.
+    pub fn tick_overlay(&mut self) -> bool {
+        self.overlay.as_mut().is_some_and(|o| o.tick())
+    }
+
+    /// A drawing line, in any mode: it posts no input. Mapped through its
+    /// frame like a click; acknowledged as no input without an overlay.
+    fn draw(&mut self, c: &WireCommand, mark: &Mark) -> Result<Value, String> {
+        if self.overlay.is_none() {
+            return Ok(json!({ "via": "noop" }));
+        }
+        let shape = match mark {
+            Mark::Clear => None,
+            _ => Some(self.shape_of(c, mark)?),
+        };
+        let overlay = self.overlay.as_mut().ok_or("no overlay")?;
+        match shape {
+            Some(shape) => overlay.show(shape)?,
+            None => overlay.clear()?,
+        }
+        Ok(json!({ "via": "overlay" }))
+    }
+
+    fn shape_of(&self, c: &WireCommand, mark: &Mark) -> Result<Shape, String> {
+        let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+        let m = self
+            .frames
+            .iter()
+            .find(|(s, _)| *s == seq)
+            .map(|(_, m)| *m)
+            .ok_or("no_frame_mapping")?;
+        let [fw, fh] = m.frame;
+        // Shapes may reach past the frame's edge; points are clamped into it.
+        let at = |x: i64, y: i64| m.to_global(x.clamp(0, fw as i64 - 1), y.clamp(0, fh as i64 - 1));
+        let scale = m.region[2] / fw.max(1) as f64;
+        Ok(match *mark {
+            Mark::Circle { x, y, r } => {
+                let (cx, cy) = at(x, y)?;
+                Shape::Circle {
+                    cx,
+                    cy,
+                    r: r as f64 * scale,
+                }
+            }
+            Mark::Arrow { x1, y1, x2, y2 } => {
+                let ((x1, y1), (x2, y2)) = (at(x1, y1)?, at(x2, y2)?);
+                Shape::Arrow { x1, y1, x2, y2 }
+            }
+            Mark::Highlight { x, y, w, h } => {
+                let ((x1, y1), (x2, y2)) = (at(x, y)?, at(x + w, y + h)?);
+                Shape::Rect {
+                    x: x1,
+                    y: y1,
+                    w: x2 - x1,
+                    h: y2 - y1,
+                }
+            }
+            Mark::Point { x, y } => {
+                let (x, y) = at(x, y)?;
+                Shape::Point { x, y }
+            }
+            Mark::PointElement { n } => {
+                let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
+                let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
+                let el = table.iter().find(|e| e.n == Some(n)).ok_or("stale_target")?;
+                let (x, y) = at(el.x + el.w / 2, el.y + el.h / 2)?;
+                Shape::Point { x, y }
+            }
+            Mark::Clear => return Err("clear has no shape".into()),
+        })
+    }
+
+    /// Wait for the user's answer without blocking the session: keep reading
+    /// the brain (so the WebSocket keeps answering pings; anything it sends is
+    /// handled after), and drain the user's input with no batch in flight, so
+    /// clicks on the dialog are not a takeover and Esc twice still stops
+    /// everything. Denied when stopped or after `countdown_s`.
+    fn wait_for_answer(&mut self, question: Question, countdown_s: f64) -> Result<bool, String> {
+        let limit = if countdown_s.is_finite() {
+            countdown_s.clamp(1.0, 300.0)
+        } else {
+            60.0
+        };
+        let deadline = Instant::now() + Duration::from_secs_f64(limit);
+        let answer = loop {
+            self.poll_user()?;
+            if self.stopped || Instant::now() >= deadline {
+                (question.close)();
+                break false;
+            }
+            match question.answer.try_recv() {
+                Ok(yes) => break yes,
+                Err(TryRecvError::Disconnected) => break false,
+                Err(TryRecvError::Empty) => {}
+            }
+            match self.t.recv(Duration::from_millis(50))? {
+                Some(Incoming::Text(t)) => self.backlog.push_back(t),
+                Some(Incoming::Closed) => {
+                    (question.close)();
+                    return Err("brain closed the session".into());
+                }
+                None | Some(Incoming::Binary(_)) => {}
+            }
+        };
+        self.poll_user()?;
+        Ok(answer && !self.stopped)
     }
 
     /// Feed everything the user did since the last poll to the session.
@@ -551,6 +706,13 @@ impl<T: Transport> Client<T> {
     /// guide mode (the user keeps working elsewhere there). Esc twice applies
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
+        // One Esc from the user clears every drawing (twice still stops everything).
+        if e.tag != safety::EVENT_TAG
+            && matches!(e.kind, safety::UserEventKind::KeyDown { escape: true })
+            && let Some(o) = self.overlay.as_mut()
+        {
+            let _ = o.clear();
+        }
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
         let busy = interrupts && (!self.in_flight.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
