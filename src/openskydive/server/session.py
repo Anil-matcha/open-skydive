@@ -906,7 +906,8 @@ class Session:
         decider = get_decider(cfg.decider, cfg)
         elements = self.elements if self.target_app and not self.local else None
         resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
-        agent = LiveAgent(self, backend, resolver, decider)
+        writing_enabled = {"ax.query", "live.writing"} <= self.capabilities
+        agent = LiveAgent(self, backend, resolver, decider, writing_enabled=writing_enabled)
         try:
             await agent.start()
         except Exception:
@@ -960,7 +961,16 @@ class Session:
         await self.live_stop()
         await self.stop(False)
 
-    async def live_act(self, lines):
+    async def live_draft(self, text, field_id):
+        """Reuse the Live safety gate and turn lock. A draft can never add Return."""
+        if not isinstance(text, str) or not (text := insert_text(text)) or len(text) > MAX_TYPE_CHARS:
+            return {"ok": False, "error": "invalid draft"}
+        result = await self.live_act(["type " + quote(text)], field_id=field_id)
+        if not result or not result[-1].endswith(" (ok)"):
+            return {"ok": False, "error": "draft not inserted, do not retry"}
+        return {"ok": True, "dry_run": self.mode == "dry-run"}
+
+    async def live_act(self, lines, *, field_id=None):
         """Live tool `act`: the same path as MCP act (safety gate, modes).
 
         Takes the one acting turn before the first await. Otherwise a typed
@@ -977,7 +987,12 @@ class Session:
                 return ["denied: " + DryRunOnly.MESSAGE]
             await self.fresh()
             try:
-                return await self.brain().raw(lines)
+                if field_id is None:
+                    return await self.brain().raw(lines)
+                brain = self.brain(model=NoModel())
+                brain.telemetry = None
+                brain.executor.field_id = field_id
+                return await brain.raw(lines)
             finally:
                 await self.label("Listening")
         finally:
