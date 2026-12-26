@@ -112,8 +112,9 @@ remains visible to Live. The model can misinterpret intent, so review drafts.
 
 Draft insertion uses the current safety policy. It replaces the selection
 or inserts at the caret in the original field without pressing Return.
-Secure fields, changed focus and apps that cannot safely replace selected
-text through Accessibility are unsupported. Dry-run simulates insertion,
+A changed field, caret or selection cancels the draft. Secure fields and
+apps that cannot report the selection range or replace selected text through
+Accessibility are unsupported. Dry-run simulates insertion,
 Guide never writes, and **Esc twice** stops Live. Push to talk is unchanged.
 
 ### Download and manage on-device speech models

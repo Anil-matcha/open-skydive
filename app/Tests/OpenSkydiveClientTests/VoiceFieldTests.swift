@@ -24,6 +24,19 @@ import Testing
         #expect(allowed("AXTextField", .success, true, true))
     }
 
+    @Test func caretAndSelectionOffsetsMustMatchAndBeAvailable() {
+        func range(_ start: Int, _ count: Int) -> NSRange? {
+            var value = CFRange(location: start, length: count)
+            return VoiceField.selection(AXValueCreate(.cfRange, &value))
+        }
+        #expect(range(3, 0) == NSRange(location: 3, length: 0))
+        #expect(range(3, 3) != range(3, 0))
+        #expect(range(3, 3) != range(4, 3))
+        #expect(range(-1, 0) == nil)
+        #expect(VoiceField.selection(nil) == nil)
+        #expect(VoiceField.selection("unknown" as CFString) == nil)
+    }
+
     @Test func optInAndClickAloneCannotWrite() {
         #expect(!ClientSession(config: SessionConfig()).capabilities.contains("live.writing"))
         var guide = SessionConfig()

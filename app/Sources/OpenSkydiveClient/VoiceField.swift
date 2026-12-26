@@ -27,13 +27,24 @@ struct VoiceField {
     }
 
     static func bind(_ focused: @escaping () -> AXNode?) -> VoiceField? {
-        guard let node = focused(), editable(node) else { return nil }
+        guard let node = focused(), editable(node),
+              let range = selection(node.attr(kAXSelectedTextRangeAttribute)) else { return nil }
         return VoiceField(bounds: node.frame, stillFocused: {
             guard let current = focused(), CFEqual(current.element, node.element) else { return false }
-            return editable(current)
+            return editable(current) && selection(current.attr(kAXSelectedTextRangeAttribute)) == range
         }, replaceSelection: { text in
             node.set(kAXSelectedTextAttribute, text as CFString)
         })
+    }
+
+    // An editor can move the caret without a physical click or key event.
+    // Keep only offsets locally, never the selected text.
+    static func selection(_ raw: CFTypeRef?) -> NSRange? {
+        guard let raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(raw as! AXValue, .cfRange, &range),
+              range.location >= 0, range.length >= 0 else { return nil }
+        return NSRange(location: range.location, length: range.length)
     }
 
     private static func editable(_ node: AXNode) -> Bool {
