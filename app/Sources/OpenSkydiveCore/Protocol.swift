@@ -158,13 +158,18 @@ public enum LiveProviders {
 
 public struct LiveStart: Codable, Equatable, Sendable {
     public var provider: String?
-    public init(provider: String? = nil) { self.provider = provider }
+    public var reference_window: Bool?
+    public init(provider: String? = nil, referenceWindow: Bool? = nil) {
+        self.provider = provider
+        self.reference_window = referenceWindow
+    }
 }
 
 public struct LiveState: Codable, Equatable, Sendable {
     public var on: Bool
     public var provider: String?
     public var fps: Double?
+    public var reference_window: Bool?
     public var error: String?
 }
 

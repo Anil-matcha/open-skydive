@@ -93,6 +93,7 @@ public struct SessionEvents {
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
     public var frame: (CapturedFrame) -> Void = { _ in }
     public var liveState: (LiveState) -> Void = { _ in }
+    public var referenceChanged: (String?) -> Void = { _ in }
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
@@ -117,6 +118,8 @@ public final class ClientSession {
     public private(set) var busy = false
     public private(set) var stopped = false
     var capturer: ScreenCapturer?
+    var reference: ReferenceCapture?
+    var referenceSequence: UInt32 = 0
     var tap: UserInputTap?
     var history: FrameHistory
     var frames: [UInt32: Mapping] = [:]
@@ -257,6 +260,7 @@ public final class ClientSession {
     }
 
     public func close() {
+        stopReference()
         stopped = true
         connection.onEvent = nil
         connection.onOpen = nil
@@ -427,10 +431,11 @@ public final class ClientSession {
     public func startLive(provider: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
-        send(EventType.liveStart, LiveStart(provider: provider))
+        send(EventType.liveStart, LiveStart(provider: provider, referenceWindow: allowsReference ? true : nil))
     }
 
     public func stopLive() {
+        stopReference()
         send(EventType.liveStop, [String: String]())
         voice.flush()
     }
@@ -627,6 +632,7 @@ public final class ClientSession {
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
                 live = l.on ? l : nil
+                if !canShareReference { stopReference() }
                 if !l.on { voice.flush() }
                 overlay?.model.set(state: l.on ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
@@ -1009,6 +1015,7 @@ public final class ClientSession {
         queue.removeAll()
         insertPending = false
         if scope == .escape {
+            stopReference()
             voice.flush()
             escapePressed()
         }

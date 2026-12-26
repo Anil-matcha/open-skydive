@@ -17,7 +17,8 @@
     "kinds": {
       "1": {"name": "screen_frame", "direction": "client-to-brain", "payload": "JPEG"},
       "2": {"name": "audio_in", "direction": "client-to-brain", "payload": "PCM16 24 kHz mono"},
-      "3": {"name": "voice_out", "direction": "brain-to-client", "payload": "PCM16 24 kHz mono"}
+      "3": {"name": "voice_out", "direction": "brain-to-client", "payload": "PCM16 24 kHz mono"},
+      "4": {"name": "live_reference", "direction": "client-to-brain", "payload": "One window JPEG, up to 480 px per side and 256 KiB. Empty payload clears it. Independent increasing seq. Only after both live.start and live.state advertise reference_window, never in app capture. Never a desktop frame."}
     },
     "frame_meta_event": "media.frame.meta"
   },
@@ -273,8 +274,8 @@
     "LiveStart": {
       "x-events": ["live.start"], "x-direction": "client-to-brain", "x-swift": "LiveStart",
       "type": "object", "additionalProperties": false,
-      "properties": {"provider": {"type": ["string", "null"]}},
-      "examples": [{}]
+      "properties": {"provider": {"type": ["string", "null"]}, "reference_window": {"type": "boolean"}},
+      "examples": [{}, {"reference_window": true}]
     },
     "AXElement": {
       "x-swift": "AXElementInfo", "x-direction": "client-to-brain",
@@ -448,6 +449,7 @@
         "provider": {"type": ["string", "null"]},
         "fps": {"type": ["number", "null"]},
         "audio_rate": {"type": "integer"},
+        "reference_window": {"type": "boolean", "description": "Supports a separately opted-in read-only Live reference stream."},
         "error": {"type": "string"}
       },
       "examples": [{"on": true, "provider": "fake-live", "fps": 1, "audio_rate": 24000}]
