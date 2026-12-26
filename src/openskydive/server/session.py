@@ -915,8 +915,9 @@ class Session:
         elements = self.elements if self.target_app and not self.local else None
         resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
         agent = LiveAgent(self, backend, resolver, decider)
-        agent.reference_enabled = reference_window and self.can_receive_reference()
         try:
+            if reference_window and self.can_receive_reference():
+                agent.enable_reference()
             await agent.start()
         except Exception:
             await backend.close()
