@@ -124,6 +124,25 @@ Available models are `parakeet:v3`, `canary:180m-flash`, `whisper:small` and `wh
 
 The on-device runtime requires Python 3.12 or 3.13. A source install needs the `local-stt` extra; the macOS DMG includes it. A source install can add it with `pip install -e ".[local-stt]"`. Cloud speech remains selected until you choose an installed local model in Settings.
 
+### Share a background preview during Live on macOS
+
+In a whole-screen Live session, use **Add a background window…** in the
+menu bar popover. Choose a window, check the recipient, and click **Share
+window**. For example, open Photo Booth yourself and leave its preview
+running behind your document. The window can be covered. Keep it on the
+current desktop, open and unminimized. Some apps pause drawing when covered.
+
+The Live provider receives the entire selected window next to your usual
+screen, up to once a second. This can increase costs. The panel is for
+visual context only. Desktop actions still use the original screen.
+OpenSkydive uses Screen Recording and never opens the camera or brings the
+window forward. This option is off by default and unavailable in Private mode.
+
+**+ Window** in the menu bar indicates sharing. Choose **Stop sharing window**
+to keep Live going without the extra view. Sharing also ends on lock, loss
+of the window or fresh frames, disconnect, or when Live stops. Pick the
+window again to resume. Stopping cannot recall images already delivered.
+
 ## How it works
 
 1. A change-gated, downscaled stream of screenshots and your request go to the planner model.
