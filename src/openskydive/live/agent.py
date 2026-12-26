@@ -21,7 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from PIL import Image, ImageChops
 
@@ -29,6 +29,7 @@ from .. import draw
 from ..commands import POINTER, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
+from . import writing
 from .base import LiveBackend, LiveEvent, Usage
 from .resolve import Found, Resolver
 
@@ -236,11 +237,14 @@ class LiveAgent:
         keepalive_s: float = 60.0,
         idle_gap_s: float = 3.0,
         busy_hold_s: float = 4.0,
+        writing_enabled: bool = False,
     ):
         self.s = session
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
+        self.prompt = LIVE_PROMPT
+        self.tools = list(TOOLS)
         self.crop_below = crop_below
         self.keepalive_s = keepalive_s
         # Frame pacing (LiveKit-style): the backend's max fps while the user
@@ -251,6 +255,10 @@ class LiveAgent:
         self.last_tool_t = -1e9
         self.trace: list[dict[str, Any]] = []
         self.metrics = LiveMetrics()
+        self.writing = writing.LiveWriting(session) if writing_enabled else None
+        if self.writing:
+            self.prompt += writing.INSTRUCTIONS
+            self.tools.extend(writing.TOOLS)
         self.refs: dict[str, Found] = {}
         self.tasks: set[asyncio.Task] = set()
         self._tool_tasks: dict[str, asyncio.Task] = {}
@@ -274,7 +282,7 @@ class LiveAgent:
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        await self.backend.connect(self.prompt, self.tools)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -293,6 +301,8 @@ class LiveAgent:
         await self.backend.close()
 
     def cancel_tools(self) -> None:
+        if self.writing:
+            self.writing.clear()
         for t in list(self.tasks):
             t.cancel()
 
@@ -384,6 +394,8 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if self.writing:
+            self.writing.observe(ev)
         if ev.kind == "tool_call":
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)
@@ -437,7 +449,7 @@ class LiveAgent:
     async def _tool(self, ev: LiveEvent) -> None:
         t0 = self.s.clock.now()
         self.last_tool_t = t0
-        handler = {
+        handler: Callable[..., Awaitable[dict]] | None = {
             "act": self.tool_act,
             "find": self.tool_find,
             "check": self.tool_check,
@@ -445,6 +457,10 @@ class LiveAgent:
             "task": self.tool_task,
             "draw": self.tool_draw,
         }.get(ev.name)
+        if self.writing and ev.name == "writing_context":
+            handler = self.writing.context
+        if self.writing and ev.name == "insert_draft":
+            handler = self.tool_insert_draft
         try:
             result = await handler(**ev.args) if handler else {"ok": False, "error": f"unknown tool {ev.name}"}
         except asyncio.CancelledError:
@@ -460,11 +476,12 @@ class LiveAgent:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         done = self.s.clock.now()
         self.last_tool_t = done
+        args = {} if ev.name == "insert_draft" else ev.args
         self.metrics.tool_calls.append(
-            {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
+            {"t": t0, "done_t": done, "name": ev.name, "args": args, "ok": bool(result.get("ok", True))}
         )
         self.trace.append(
-            {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
+            {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": args, "result": result}
         )
         await self._reply(ev, result)
 
@@ -627,6 +644,11 @@ class LiveAgent:
                 if act_failed(status):
                     return {"ok": False, "done": done, "error": status}
         return {"ok": True, "done": done}
+
+    async def tool_insert_draft(self, ref: str, text: str) -> dict:
+        assert self.writing is not None
+        async with self.act_lock:
+            return await self.writing.insert(ref, text)
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's

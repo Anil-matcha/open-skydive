@@ -214,6 +214,9 @@ final class AppState: ObservableObject {
     var brainHealth: (Bool) -> Void = { _ in }
     /// The popover's "Download…" on the update note (set by the app delegate).
     var openUpdate: () -> Void = {}
+    @Published var liveWriting: Bool {
+        didSet { defaults.set(liveWriting, forKey: "liveWriting"); captureChanged(oldValue != liveWriting) }
+    }
     /// "Voice stays on this Mac": speech-to-text on a local Whisper server (README: Voice that stays on your Mac).
     @Published var voiceLocal: Bool { didSet { defaults.set(voiceLocal, forKey: "voiceLocal") } }
     /// Installed on-device speech model; empty means cloud speech, unless `voiceLocal` selects the local server.
@@ -387,6 +390,7 @@ final class AppState: ObservableObject {
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
+        liveWriting = d.bool(forKey: "liveWriting")
         voiceLocal = d.bool(forKey: "voiceLocal")
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
         voiceLanguage = d.string(forKey: "voiceLanguage") ?? ""
@@ -755,6 +759,7 @@ final class AppState: ObservableObject {
         cfg.drawingsVisible = drawingsVisible
         overlay.drawing.setVisibleToModel(drawingsVisible)
         cfg.speakLive = true
+        cfg.liveWriting = liveWriting
         cfg.speech = speechSettings
         // Read only when the cloud voice is picked; it stays in this process.
         cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }
@@ -827,6 +832,7 @@ final class AppState: ObservableObject {
         s.events.label = { [weak self] l in self?.label = BuddyState(label: l.label) }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
         s.events.commandDone = { [weak self] c, out in
+            guard c.field_id == nil else { return }  // keep draft text out of local task history
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
             self?.commandDone(c, out)
         }

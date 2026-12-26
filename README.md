@@ -97,6 +97,26 @@ In the app, hold the talk shortcut (Control+Space by default), speak, and releas
 
 A fourth, **Guide**, explains and points at things on screen and never acts.
 
+### Draft while talking in Live on macOS
+
+In **Settings > Voice**, turn on **Help me draft while we talk** before
+starting Live. This is optional. You can speak naturally without a special
+prefix. Try clicking a reply box and saying “See you at three, sorry, four.
+Does that sound too abrupt?” The intended draft is “See you at four.”
+The question is for the assistant. You can keep talking without moving the caret.
+
+The same Live model uses your speech, conversation and screen. It can ask
+whether a field is editable and how recently you clicked inside it. The focus
+check never reads field contents. Text already visible on the shared screen
+remains visible to Live. The model can misinterpret intent, so review drafts.
+
+Draft insertion uses the current safety policy. It replaces the selection
+or inserts at the caret in the original field without pressing Return.
+A changed field, caret or selection cancels the draft. Secure fields and
+apps that cannot report the selection range or replace selected text through
+Accessibility are unsupported. Dry-run simulates insertion,
+Guide never writes, and **Esc twice** stops Live. Push to talk is unchanged.
+
 ### Download and manage on-device speech models
 
 In the macOS app, open **Settings > Voice**. Download a model, select **Use** to make it the speech-to-text provider, or remove it there. For an installed Windows MSI, use the bundled command from PowerShell:

@@ -182,6 +182,7 @@ public struct LiveActivity: Codable, Equatable, Sendable {
 
 public struct AXQuery: Codable, Equatable, Sendable {
     public var query_id: String
+    public var writing: Bool?
     public var app: String?
 }
 
@@ -220,6 +221,8 @@ public struct AXElementInfo: Codable, Equatable, Sendable {
 
 public struct AXResult: Codable, Equatable, Sendable {
     public var query_id: String
+    public var editable: Bool?
+    public var clicked_ago_s: Int?
     public var app: String?
     public var elements: [AXElementInfo]
     /// The app's window rectangles [x, y, w, h] in frame pixels.
@@ -431,6 +434,7 @@ public struct WireCommand: Codable, Equatable, Sendable {
     }
     public var cmd_id: String
     public var line: String
+    public var field_id: String?
     public var target: Target?
     public var mode: String?
     public var image: Picture?
