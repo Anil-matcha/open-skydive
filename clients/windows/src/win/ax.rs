@@ -94,8 +94,14 @@ impl WinAx {
                 handle: self.store.len(),
                 control_type,
                 name: e.CachedName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default(),
-                automation_id: e.CachedAutomationId().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default(),
-                help_text: e.CachedHelpText().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default(),
+                automation_id: e
+                    .CachedAutomationId()
+                    .map(|s| String::from_utf16_lossy(&s))
+                    .unwrap_or_default(),
+                help_text: e
+                    .CachedHelpText()
+                    .map(|s| String::from_utf16_lossy(&s))
+                    .unwrap_or_default(),
                 is_enabled: e.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false),
                 is_password,
                 process_id: e.CachedProcessId().unwrap_or(0) as u32,
@@ -220,7 +226,8 @@ impl Accessibility for WinAx {
                 {
                     return Err("bad_command: the field is read-only".into());
                 }
-                p.and_then(|p| p.CurrentValue().ok()).map(|v| String::from_utf16_lossy(&v))
+                p.and_then(|p| p.CurrentValue().ok())
+                    .map(|v| String::from_utf16_lossy(&v))
             }
         } else {
             None
