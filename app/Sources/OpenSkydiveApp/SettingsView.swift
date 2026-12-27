@@ -419,6 +419,11 @@ struct SettingsView: View {
                 Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            Section(header: FormHeader("Live writing")) {
+                Toggle("Help me draft while we talk", isOn: $state.liveWriting)
+                Text("Live can polish a spoken draft and insert it without sending. Your Live model uses the conversation, screen, whether you have an editable field and when you clicked it. It can misread intent. Review drafts before sending.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
             SpeechRecognitionSection(state: state)
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {

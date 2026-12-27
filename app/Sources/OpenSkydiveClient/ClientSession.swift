@@ -45,6 +45,8 @@ public struct SessionConfig {
     public var takeoverTolerance: PointerTolerance { pointerTolerance.effective(for: mode) }
     /// Live mode: play the agent's voice (brain -> client PCM). Off for openskydive-client.
     public var speakLive = false
+    /// Opt in to the Live model's context and draft tools.
+    public var liveWriting = false
     /// Spoken `say` lines (Settings > Voice). nil = silent (openskydive-client default).
     public var speech: SpeechSettings?
     /// The OpenAI key for the optional cloud voice, read only when it is picked.
@@ -151,6 +153,7 @@ public final class ClientSession {
     public private(set) var live: LiveState?
     lazy var voice = VoicePlayer()
     var lastState: ClientState?
+    var writing = WritingFocus()
     var stateTimer: Timer?
 
     /// Speaks `say` lines; nil = silent. Replaceable (tests use a fake).
@@ -200,6 +203,9 @@ public final class ClientSession {
     /// What this client tells the brain it can do.
     var capabilities: [String] {
         var c = OpenSkydive.capabilities
+        if config.liveWriting && config.mode != .guide && config.captureEnabled && !config.blankFrames {
+            c.append("live.writing")
+        }
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -232,6 +238,13 @@ public final class ClientSession {
             }
             t.onDecision = { [weak self] d, _ in
                 DispatchQueue.main.async { self?.userInput(d) }
+            }
+            if config.liveWriting {
+                t.confirmationTarget = { [weak self] in self?.overlay?.confirmationTarget ?? (nil, false) }
+                t.onEdit = { [weak self] point in
+                    guard let self, self.live != nil else { return }
+                    self.writing.edited(point, at: self.clock.now())
+                }
             }
             t.onEscape = { [weak self] in
                 DispatchQueue.main.async { self?.escapePressed() }
@@ -437,10 +450,15 @@ public final class ClientSession {
     public func stopLive() {
         stopReference()
         send(EventType.liveStop, [String: String]())
+        writing.reset()
         voice.flush()
     }
 
     func answerAX(_ q: AXQuery) {
+        if q.writing == true {
+            answerWriting(q)
+            return
+        }
         // A session with a target app answers about that target only (in
         // Private mode, the process the capture is bound to); the query's own
         // `app` is ignored.
@@ -631,6 +649,7 @@ public final class ClientSession {
             if let q = try? env.payload(AXQuery.self) { answerAX(q) }
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
+                writing.reset()
                 live = l.on ? l : nil
                 if !canShareReference { stopReference() }
                 if !l.on { voice.flush() }
@@ -884,6 +903,22 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "bad_command: \(reason)", via: "none"))
             return
         }
+        if let id = cmd.field_id {
+            guard case .type = command, live != nil, !stopped,
+                  let field = writing.take(id, at: clock.now()) else {
+                finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
+                return
+            }
+            work.async { [weak self] in
+                guard let self, self.generation == ticket else { return }
+                let out = backend.dictate(command, in: field) { self.generation != ticket }
+                DispatchQueue.main.async {
+                    guard self.generation == ticket else { return }
+                    self.finish(cmd, out)
+                }
+            }
+            return
+        }
         if command.element != nil {
             runElement(cmd, command, backend: backend, ticket: ticket)
             return
@@ -1013,6 +1048,7 @@ public final class ClientSession {
     func halt(nack scope: NackScope?) {
         let ids = ([inFlight] + queue.map { Optional($0) }).compactMap { $0?.cmd_id }
         queue.removeAll()
+        if scope != nil || stopped { writing.reset() }
         insertPending = false
         if scope == .escape {
             stopReference()

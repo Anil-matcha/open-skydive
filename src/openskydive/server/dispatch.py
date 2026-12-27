@@ -151,6 +151,7 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.clipboard_said = False
+        self.field_id = None  # scoped to one literal dictation, never set by a planner
 
     async def execute(self, cmd, frame):
         s = self.s
@@ -180,6 +181,10 @@ class WireSink(Executor):
             frame_seq=frame.seq,
             mode=s.mode,
         )
+        if self.field_id is not None:
+            if cmd.verb != "type":
+                return ExecResult(cmd, error="invalid dictation")
+            item["field_id"] = self.field_id
         if point := target(cmd, frame):
             item["target"] = point
         if cmd.verb == "copy":
@@ -198,7 +203,7 @@ class WireSink(Executor):
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
-        if cmd.verb in MUTATING:
+        if cmd.verb in MUTATING and self.field_id is None:
             s.acted.append((s.clock.now(), cmd.verb, cmd.raw))
         if cmd.verb == "copy" and s.mode != "dry-run" and not self.clipboard_said:
             # The picture replaced whatever the user had copied: say so, once per task.
@@ -272,7 +277,8 @@ class SessionBrain(Brain):
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None
             self.interrupt("command rejected")
-            if error == "stale_target":
+            # A later frame cannot restore the one-use binding of a spoken draft.
+            if error == "stale_target" and self.executor.field_id is None:
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
