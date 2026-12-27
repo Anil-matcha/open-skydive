@@ -12,7 +12,7 @@ from typing import Any
 
 MIN_RUNS = 3
 MAX_RUNS = 5_000
-APP_VENDORS = {"openai", "anthropic", "gemini", "openrouter", "deepseek"}
+APP_VENDORS = {"openai", "anthropic", "gemini", "openrouter", "trustedrouter", "deepseek"}
 VENDOR_ALIASES = {
     "claude": "anthropic",
     "google": "gemini",

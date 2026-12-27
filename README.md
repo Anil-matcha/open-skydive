@@ -43,7 +43,7 @@ Pick one in onboarding or Settings, or on the command line with `--provider vend
 |---|---|
 | A ChatGPT plan | `chatgpt:` (runs your signed-in Codex CLI, `codex login`) |
 | A Claude plan | `claudecode:` (runs your signed-in Claude Code CLI, `claude auth login`) |
-| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `trustedrouter:`, `deepseek:` |
 | Nothing to send to the cloud | `ollama:`, `lmstudio:`, `vllm:`, `rapid-mlx:` or any OpenAI-compatible server |
 | Just curious | `fake:` / Demo, a scripted model that never acts |
 
@@ -75,10 +75,13 @@ The safety decision backend can be set with `--decider` or `decider` in
 
 ```bash
 openskydive run --decider gemini-decision:gemini-decision-2 --text "open Notepad"
+openskydive run --decider clef:clef-flash --text "open Notepad"  # Cloudflare Workers AI
 openskydive run --decider nemotron --text "open Notepad"  # local System One endpoint; text only
 ```
 
 Gemini Decisions uses `GEMINI_API_KEY` and can inspect the current frame.
+Clef uses `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Workers AI
+permission) and sends the current frame to Cloudflare.
 Nemotron uses `base_urls.nemotron` (default `http://127.0.0.1:8000/v1`), needs
 no key, and never sends screenshots; it combines its risk score with the local
 safety check. Its visual Live `check` tool is unavailable. The macOS app names
@@ -126,6 +129,25 @@ On macOS and Linux, use the `openskydive speech-model` command instead. Windows 
 Available models are `parakeet:v3`, `canary:180m-flash`, `whisper:small` and `whisper:turbo`. Downloads range from about 250 MB to 1.1 GB. Files are saved under `~/.openskydive/models` on Windows and Linux, or `~/Library/Application Support/OpenSkydive/models` on macOS. Each file is checked against a pinned SHA-256 hash before it is accepted. After download, transcription runs locally and does not send audio to a speech provider.
 
 The on-device runtime requires Python 3.12 or 3.13. A source install needs the `local-stt` extra; the macOS DMG includes it. A source install can add it with `pip install -e ".[local-stt]"`. Cloud speech remains selected until you choose an installed local model in Settings.
+
+### Share a background preview during Live on macOS
+
+In a whole-screen Live session, use **Add a background window…** in the
+menu bar popover. Choose a window, check the recipient, and click **Share
+window**. For example, open Photo Booth yourself and leave its preview
+running behind your document. The window can be covered. Keep it on the
+current desktop, open and unminimized. Some apps pause drawing when covered.
+
+The Live provider receives the entire selected window next to your usual
+screen, up to once a second. This can increase costs. The panel is for
+visual context only. Desktop actions still use the original screen.
+OpenSkydive uses Screen Recording and never opens the camera or brings the
+window forward. This option is off by default and unavailable in Private mode.
+
+**+ Window** in the menu bar indicates sharing. Choose **Stop sharing window**
+to keep Live going without the extra view. Sharing also ends on lock, loss
+of the window or fresh frames, disconnect, or when Live stops. Pick the
+window again to resume. Stopping cannot recall images already delivered.
 
 ## How it works
 

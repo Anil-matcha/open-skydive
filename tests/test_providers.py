@@ -120,6 +120,35 @@ def test_openrouter_and_compatible(mock, monkeypatch):
     assert json.loads(seen[2].content)["model"] == "mlx-community/Qwen3.5-4B-MLX-4bit"
 
 
+def test_trustedrouter_stream(mock, monkeypatch):
+    seen = mock(
+        lambda r: sse(
+            [
+                {"choices": [{"delta": {"content": "click 1 2\n"}}]},
+                {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
+            ]
+        )
+    )
+    cfg = cfg_with(monkeypatch, TRUSTEDROUTER_API_KEY="t", OPENROUTER_API_KEY="o")
+    p = get_provider("trustedrouter:google/gemini-3.1-flash-lite", cfg)
+    assert p.name == "trustedrouter:google/gemini-3.1-flash-lite"
+    assert collect(p) == ["click 1 2\n"]
+    assert str(seen[0].url) == "https://api.trustedrouter.com/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer t" and seen[0].headers["x-title"] == "OpenSkydive"
+    body = json.loads(seen[0].content)
+    assert body["model"] == "google/gemini-3.1-flash-lite" and body["stream"] is True
+    assert "reasoning" not in body and "usage" not in body  # OpenRouter's own fields
+    assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert (p.timing.input_tokens, p.timing.output_tokens) == (7, 2)
+
+
+def test_trustedrouter_needs_its_key(mock, monkeypatch):
+    mock(lambda r: sse([]))
+    monkeypatch.delenv("TRUSTEDROUTER_API_KEY", raising=False)
+    with pytest.raises(ProviderError, match="TRUSTEDROUTER_API_KEY"):
+        collect(get_provider("trustedrouter:any/model", Config()))
+
+
 def test_deepseek_stream(mock, monkeypatch):
     seen = mock(
         lambda r: sse(

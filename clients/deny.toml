@@ -19,6 +19,11 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus 6; we pin zbus =5.13.2 until the move" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus 6; we pin zbus =5.13.2 until the move" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: folded into zbus 6; we pin zbus =5.13.2 until the move" },
+  # A real flaw, not a notice: an unknown header field can cut zbus off from the
+  # bus (local denial of service), which on Wayland includes the stop shortcut.
+  # Only zbus >= 6.9.0 fixes it, and 6 removes the blocking API the Linux client
+  # uses. Temporary, until that port lands.
+  { id = "RUSTSEC-2026-0724", reason = "fix needs the zbus 6 port of the Linux client; tracked in an issue" },
   { id = "RUSTSEC-2024-0436", reason = "paste is an informational unmaintained notice from eframe's platform dependency; no safe upgrade is available in the pinned eframe dependency tree" },
   { id = "RUSTSEC-2026-0192", reason = "ttf-parser is an informational unmaintained notice from egui's font stack; no patched version is available in the pinned eframe dependency tree" },
 ]

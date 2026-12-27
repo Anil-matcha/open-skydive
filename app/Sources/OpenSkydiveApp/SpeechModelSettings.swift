@@ -16,27 +16,51 @@ final class SpeechModels: ObservableObject {
     var working: String? { flow.working ?? removing }
 
     func refresh() {
+        available = true
         needsRuntime = false
         run(["status"]) { [weak self] line in
-            guard let self else { return }
-            if line == "unavailable" {
-                available = false
-                flow.unavailable()
-            }
-            if line == "needs-runtime" {
-                needsRuntime = true
-                flow.unavailable()
-            }
-            if LocalSpeechModel.status(line: line) != nil {
-                available = true
-                flow.status(line: line)
-            }
+            self?.applyStatusLine(line)
         } end: { [weak self] ok in
             if !ok {
                 self?.available = false
                 self?.flow.unavailable()
             }
         }
+    }
+
+    /// Apply one line of `speech-model status` output (exposed for tests).
+    func applyStatusLine(_ line: String) {
+        if line == "unavailable" {
+            available = false
+            flow.unavailable()
+        }
+        if line == "needs-runtime" {
+            available = true
+            needsRuntime = true
+            flow.unavailable()
+        }
+        if LocalSpeechModel.status(line: line) != nil {
+            available = true
+            flow.status(line: line)
+        }
+    }
+
+    /// Extract complete lines from `buffer`, optionally flushing a trailing line without `\n`.
+    nonisolated static func drainLines(_ buffer: inout Data, flush: Bool = false) -> [String] {
+        var lines: [String] = []
+        while let newline = buffer.firstIndex(of: 10) {
+            let text = String(decoding: buffer[..<newline], as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            buffer.removeSubrange(...newline)
+            if !text.isEmpty { lines.append(text) }
+        }
+        if flush && !buffer.isEmpty {
+            let tail = String(decoding: buffer, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            buffer.removeAll()
+            if !tail.isEmpty { lines.append(tail) }
+        }
+        return lines
     }
 
     func install(_ id: String, then done: @escaping () -> Void) {
@@ -95,31 +119,35 @@ final class SpeechModels: ObservableObject {
         p.standardInput = FileHandle.nullDevice
         process = p
 
-        func onMain(_ work: @escaping () -> Void) {
-            DispatchQueue.main.async { [weak self] in
-                guard self?.process === p else { return }
-                work()
-            }
-        }
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             var succeeded = false
             if (try? p.run()) != nil {
                 var buffer = Data()
                 while case let data = pipe.fileHandleForReading.availableData, !data.isEmpty {
                     buffer.append(data)
-                    while let newline = buffer.firstIndex(of: 10) {
-                        let text = String(decoding: buffer[..<newline], as: UTF8.self)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        buffer.removeSubrange(...newline)
-                        if !text.isEmpty { onMain { line(text) } }
+                    let emitted = Self.drainLines(&buffer)
+                    if !emitted.isEmpty {
+                        Task { @MainActor [weak self] in
+                            guard self?.process === p else { return }
+                            emitted.forEach(line)
+                        }
+                    }
+                }
+                let trailing = Self.drainLines(&buffer, flush: true)
+                if !trailing.isEmpty {
+                    Task { @MainActor [weak self] in
+                        guard self?.process === p else { return }
+                        trailing.forEach(line)
                     }
                 }
                 p.waitUntilExit()
                 succeeded = p.terminationStatus == 0
             }
-            onMain { [weak self] in
+            let finishedOK = succeeded
+            Task { @MainActor [weak self] in
+                guard self?.process === p else { return }
                 self?.process = nil
-                end(succeeded)
+                end(finishedOK)
             }
         }
     }

@@ -9,6 +9,8 @@ Specs:
   jev[:<model>]                  TypeSafe Jev (optional)
   jev:openrouter:<model>         Jev through OpenRouter's Decisions API,
                                  e.g. jev:openrouter:typesafe/jev-1.14
+  clef[:<model>]                 Cloudflare Clef on Workers AI (clef-flash, clef, clef-2,
+                                 clef-omni)
   nemotron[:<model>]             Text-only Nemotron Decisions on a local server
 """
 
@@ -35,6 +37,7 @@ DECIDERS: dict[str, str] = {
     "structured": "structured",
     "jev": "jev",
     "typesafe": "jev",
+    "clef": "clef",
     "nemotron": "nemotron",
 }
 

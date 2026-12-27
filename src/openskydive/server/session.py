@@ -345,6 +345,11 @@ class Session:
         if not math.isfinite(ts) or ts < 0:
             raise ValueError("invalid timestamp")
         payload = msg[HEADER.size :]
+        if kind == 4:
+            if not self.can_receive_reference() or self.live is None or not self.live.reference_enabled:
+                raise ValueError("reference window is not available")
+            self.live.reference.receive(seq, payload)
+            return
         if kind == 2 and self.live is not None:
             if len(payload) % 2:
                 raise ValueError("invalid PCM16")
@@ -523,7 +528,7 @@ class Session:
             case "draw.event":
                 self.draw_event(d)
             case "live.start":
-                await self.live_start(d.get("provider"))
+                await self.live_start(d.get("provider"), reference_window=d.get("reference_window") is True)
             case "live.stop":
                 await self.live_stop()
             case "ax.result":
@@ -873,7 +878,10 @@ class Session:
         await self.label("Listening")
 
     # ------------------------------------------------------------- live mode
-    async def live_start(self, provider=None):
+    def can_receive_reference(self):
+        return not self.local and not self.target_app and self.capture_mode == "screen" and self.frame_guard is None
+
+    async def live_start(self, provider=None, *, reference_window=False):
         from ..live import LiveAgent, ProviderGrounder, Resolver, make_backend
 
         if self.live is not None or self.guard_tripped():
@@ -908,6 +916,8 @@ class Session:
         resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
         agent = LiveAgent(self, backend, resolver, decider)
         try:
+            if reference_window and self.can_receive_reference():
+                agent.enable_reference()
             await agent.start()
         except Exception:
             await backend.close()
@@ -916,7 +926,14 @@ class Session:
         self.live = agent
         self.audio.clear()
         self.audio_overflow = False
-        await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
+        await self.emit(
+            "live.state",
+            on=True,
+            provider=backend.name,
+            fps=backend.max_fps,
+            audio_rate=24000,
+            **({"reference_window": True} if agent.reference_enabled else {}),
+        )
         await self.label("Listening")
 
     async def live_stop(self, notify=True, *, disconnected=False):
