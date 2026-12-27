@@ -309,6 +309,25 @@ pub trait FrameSource {
     fn latest(&self) -> Option<RawFrame>;
 }
 
+/// How long the compositor may take to deliver the first frame.
+pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Wait until the stream has delivered a frame. The portal answers before
+/// PipeWire has negotiated a format, so the first grab would otherwise fail.
+pub fn wait_first_frame(frames: &dyn FrameSource, timeout: Duration) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    while frames.latest().is_none() {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "the compositor sent no frame within {} s of sharing the screen",
+                timeout.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 /// Capture over a portal stream.
 pub struct PortalCapture {
     session: Rc<PortalSession>,
@@ -525,4 +544,46 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
         })
         .map_err(|err| format!("shortcut thread: {err}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod first_frame_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Delivers a frame from the nth poll on (never, when `after` is None).
+    struct Slow {
+        polls: Cell<u32>,
+        after: Option<u32>,
+    }
+
+    impl FrameSource for Slow {
+        fn latest(&self) -> Option<RawFrame> {
+            self.polls.set(self.polls.get() + 1);
+            (self.polls.get() >= self.after?).then(|| RawFrame {
+                width: 1,
+                height: 1,
+                stride: 4,
+                format: PixelFormat::BGRX,
+                data: vec![0; 4],
+            })
+        }
+    }
+
+    #[test]
+    fn waits_for_a_late_first_frame_and_gives_up_in_time() {
+        let late = Slow {
+            polls: Cell::new(0),
+            after: Some(4),
+        };
+        assert!(wait_first_frame(&late, Duration::from_secs(5)).is_ok());
+        assert_eq!(late.polls.get(), 4);
+
+        let never = Slow {
+            polls: Cell::new(0),
+            after: None,
+        };
+        let err = wait_first_frame(&never, Duration::from_millis(60)).unwrap_err();
+        assert!(err.contains("no frame"), "{err}");
+    }
 }

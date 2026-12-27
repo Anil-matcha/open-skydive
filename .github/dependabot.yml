@@ -24,6 +24,11 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    ignore:
+      # mcp 2 renames FastMCP and the in-memory test helpers; moving to it is a
+      # code migration, not a pin bump.
+      - dependency-name: mcp
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /clients

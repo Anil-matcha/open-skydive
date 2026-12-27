@@ -200,7 +200,9 @@ public enum CommandParser {
         if let r = s.range(of: #"^(?:[-*•>]+\s*|\d+[.)]\s+|`+)"#, options: .regularExpression) {
             s.removeSubrange(r)
         }
-        while s.hasSuffix("`") { s.removeLast() }
+        // A last backtick can be the key itself ("press cmd+`"), not the end of a code span.
+        let backtickKey = #"^(?i:press|hold|release|key|hotkey|keypress)\s+(?:[^`]*[^`+\s]\s*\+\s*)?`$"#
+        while s.hasSuffix("`"), s.range(of: backtickKey, options: .regularExpression) == nil { s.removeLast() }
         s = s.trimmingCharacters(in: .whitespaces)
         // click(10, 20) -> click 10, 20
         if let r = s.range(of: #"^([A-Za-z_]+)\((.*)\)\s*;?$"#, options: .regularExpression), r == s.startIndex..<s.endIndex,

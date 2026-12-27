@@ -443,6 +443,16 @@ def test_ollama_is_detected_by_spec_or_its_loopback_port():
     assert "think" not in body and "reasoning_effort" not in body
 
 
+def test_rapid_mlx_is_a_keyless_local_openai_compatible_vendor():
+    from openskydive.cli import _key_vendor
+
+    p = get_provider("rapid-mlx:mlx-community/Qwen3.5-4B-MLX-4bit", Config())
+    assert p.name == "rapid-mlx:mlx-community/Qwen3.5-4B-MLX-4bit"
+    assert Config().base_url("rapid-mlx") == "http://127.0.0.1:8000/v1"
+    assert _key_vendor("rapid-mlx:m") is None
+    assert not is_ollama("rapid-mlx", Config().base_url("rapid-mlx"))
+
+
 def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
     from openskydive import cli
 

@@ -178,6 +178,8 @@ class Rejected:
 Parsed = Union[Command, Rejected]
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
+# A last backtick that is the key itself ("press cmd+`"), not the end of a code span.
+_BACKTICK_KEY = re.compile(r"(?:press|hold|release|key|hotkey|keypress)\s+(?:[^`]*[^`+\s]\s*\+\s*)?`", re.I)
 _NUM = r"-?\d+(?:\.\d+)?"
 _SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
 
@@ -219,7 +221,9 @@ def _unterminated_quote(text: str) -> bool:
 def _clean(line: str) -> str:
     s = line.translate(_SMART).strip()
     s = _PREFIX.sub("", s, count=1)
-    s = s.rstrip("`").strip()
+    while s.endswith("`") and not _BACKTICK_KEY.fullmatch(s):
+        s = s[:-1]
+    s = s.strip()
     # click(10, 20) / click 10,20 -> click 10 20
     s = re.sub(r"^([A-Za-z_]+)\((.*)\)\s*;?$", r"\1 \2", s)
     return s

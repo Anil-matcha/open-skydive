@@ -6,6 +6,9 @@
   </picture>
 </h1>
 
+<p align="center"><a href="https://youtu.be/Ak2X5R_5OBk"><img src="https://i.ytimg.com/vi/Ak2X5R_5OBk/maxresdefault.jpg" width="720"></a></p>
+<p align="center"><a href="https://youtu.be/Ak2X5R_5OBk"><b>▶ Watch: How To use Free Uncensored Grok Bot Alternative: 800+ Video, Image and LLM Tools (How to Get Them) </b></a></p>
+
 <p align="center"><b>Say what you want. Your Mac does it.</b></p>
 
 <p align="center"><img src="assets/openskydive-cover.png" alt="Open Skydive: a voice-and-screen agent for macOS, Windows and Linux" width="720"></p>
@@ -41,8 +44,10 @@ Pick one in onboarding or Settings, or on the command line with `--provider vend
 | A ChatGPT plan | `chatgpt:` (runs your signed-in Codex CLI, `codex login`) |
 | A Claude plan | `claudecode:` (runs your signed-in Claude Code CLI, `claude auth login`) |
 | An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` |
-| Nothing to send to the cloud | `ollama:`, `lmstudio:`, `vllm:` or any OpenAI-compatible server |
+| Nothing to send to the cloud | `ollama:`, `lmstudio:`, `vllm:`, `rapid-mlx:` or any OpenAI-compatible server |
 | Just curious | `fake:` / Demo, a scripted model that never acts |
+
+For `rapid-mlx:`, start the server with `rapid-mlx --no-telemetry serve <model> --port 8000`; the flag turns off Rapid-MLX's anonymous usage metadata for that run.
 
 The plan-based options only run the other tool's command line. Open Skydive never reads its credentials, never passes it an API key, and runs it with every tool switched off so the model can only write commands.
 
@@ -132,7 +137,7 @@ The on-device runtime requires Python 3.12 or 3.13. A source install needs the `
 3. Every line passes the safety gate first, then the executor on your machine.
 4. Fresh frames come back and the loop continues until the planner says it is done.
 
-Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, `open`, `say`, `done`, plus element-by-number actions and on-screen drawing for Guide mode. Coordinates are screenshot pixels, mapped to screen points for you. Plain requests such as "scroll down", "next tab" or "open Safari" skip the model entirely.
+Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, `open`, `say`, `done`, plus element-by-number actions and on-screen drawing for Guide mode. Coordinates are screenshot pixels, mapped to screen points for you. Plain requests such as "scroll down", "next tab" or "open Safari" skip the model entirely. Add `--speak` to `run` to hear replies in the system voice (Windows, macOS, or Linux with spd-say or espeak-ng).
 
 ## Safety
 

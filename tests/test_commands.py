@@ -54,6 +54,14 @@ def test_lenient_forms():
     assert cmd("press cmd + l").args["keys"] == ["cmd", "l"]
     assert cmd("hotkey cmd+t").verb == "press"
     assert cmd("doubleclick 3 4").verb == "double"
+    # A last backtick can be the key itself, not the end of a code span.
+    assert cmd("press `").args["keys"] == ["`"]
+    assert cmd("press cmd+`").args["keys"] == ["cmd", "`"]
+    assert cmd("press cmd + `").args["keys"] == ["cmd", "`"]
+    assert cmd("`press cmd+``").args["keys"] == ["cmd", "`"]
+    assert cmd("`press cmd++`").args["keys"] == ["cmd", "+"]
+    assert cmd("hold `").args["key"] == "`"
+    assert cmd("click 10 20`").args["y"] == 20
 
 
 def test_prose_is_ignored():
