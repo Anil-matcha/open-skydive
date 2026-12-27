@@ -49,6 +49,7 @@ def _clear_keys(monkeypatch):
         "GOOGLE_API_KEY",
         "OPENROUTER_API_KEY",
         "TRUSTEDROUTER_API_KEY",
+        "MARTLLM_API_KEY",
         "DEEPSEEK_API_KEY",
         "TYPESAFE_API_KEY",
     ):

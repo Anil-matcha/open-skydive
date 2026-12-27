@@ -135,6 +135,8 @@ import Testing
             == ["OpenRouter (DeepSeek model)"])
         #expect(Disclosure.recipients(provider: "TrustedRouter", model: "deepseek/deepseek-v4-flash", liveProvider: nil, openAIKey: false)
             == ["TrustedRouter (DeepSeek model)"])
+        #expect(Disclosure.recipients(provider: "MartLLM", model: "deepseek/deepseek-v4.1-flash", liveProvider: nil, openAIKey: false)
+            == ["MartLLM (DeepSeek model)"])
     }
 
     /// Turning Live on adds the Live model's company: the accepted set does

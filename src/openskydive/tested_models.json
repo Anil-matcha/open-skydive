@@ -4,6 +4,7 @@
   "models": {
     "openrouter": [],
     "trustedrouter": [],
+    "martllm": [],
     "vercel": []
   }
 }

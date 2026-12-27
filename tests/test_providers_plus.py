@@ -408,6 +408,43 @@ def test_trustedrouter_key_check(offline, server, monkeypatch, status, code):
     assert [r["headers"]["authorization"] for r in server.requests] == [f"Bearer {KEY}"]
 
 
+def test_martllm_catalog(offline, server, monkeypatch, tmp_path):
+    """Trimmed rows of https://api.martllm.com/v1/models (the keyless list has chat models only)."""
+    rows = [
+        {
+            "id": "google/gemini-3.1-flash-lite",
+            "display_name": "Gemini 3.1 Flash Lite",
+            "context_length": 1048576,
+            "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
+            "supported_parameters": ["response_format", "tool_choice", "tools"],
+            "type": "chat",
+        },
+        {
+            "id": "deepseek/deepseek-v4.1-flash",
+            "context_length": 1048576,
+            "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+            "supported_parameters": ["tools"],
+            "type": "chat",
+        },
+    ]
+    monkeypatch.setenv("OPENSKYDIVE_MARTLLM_BASE_URL", server.url + "/v1")
+    server.routes[("GET", "/v1/models")] = lambda _: (200, "application/json", json.dumps({"data": rows}).encode())
+    cat = catalog.load("martllm", Config(data_dir=str(tmp_path)))
+    assert [m.id for m in cat.models] == ["google/gemini-3.1-flash-lite", "deepseek/deepseek-v4.1-flash"]
+    assert [m.id for m in cat.filtered(vision=True, tools=True)] == ["google/gemini-3.1-flash-lite"]
+    assert offline == []
+
+
+@pytest.mark.parametrize("status, code", [(200, 0), (401, 1)])
+def test_martllm_key_check(offline, server, monkeypatch, status, code):
+    """Its /models answers 401 to a bad key, so the check asks /models with it."""
+    monkeypatch.setenv("MARTLLM_API_KEY", KEY)
+    monkeypatch.setenv("OPENSKYDIVE_MARTLLM_BASE_URL", server.url + "/v1")
+    server.routes[("GET", "/v1/models")] = lambda _: (status, "application/json", b"{}")
+    assert main(["key-check", "--vendor", "martllm"]) == code
+    assert [r["headers"]["authorization"] for r in server.requests] == [f"Bearer {KEY}"]
+
+
 def test_models_command_lists_only_qualifying_models(offline, server, monkeypatch, tmp_path, capsys):
     """Done check: `openskydive models --provider openrouter --vision --tools`."""
     catalog_cfg(monkeypatch, server, tmp_path)

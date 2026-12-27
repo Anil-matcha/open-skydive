@@ -21,6 +21,7 @@ DEFAULT_PING_MODELS = {
     "gemini": "gemini:gemini-3.1-flash-lite",
     "openrouter": "openrouter:google/gemini-3.1-flash-lite",
     "trustedrouter": "trustedrouter:google/gemini-3.1-flash-lite",
+    "martllm": "martllm:google/gemini-3.1-flash-lite",
     "deepseek": "deepseek:deepseek-flash",
 }
 
@@ -270,6 +271,7 @@ KEY_ENV_FOR = {
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
     "trustedrouter": "TRUSTEDROUTER_API_KEY",
+    "martllm": "MARTLLM_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
 }
@@ -281,6 +283,7 @@ APP_ID = "ai.openskydive.app"
 APP_PROVIDERS = {
     "openrouter": "openrouter",
     "trustedrouter": "trustedrouter",
+    "martllm": "martllm",
     "openai": "openai",
     "anthropic": "anthropic",
     "gemini": "gemini",
@@ -611,6 +614,7 @@ def cmd_doctor(args) -> int:
         "gemini",
         "openrouter",
         "trustedrouter",
+        "martllm",
         "deepseek",
         "vercel",
         "openai-compatible",
@@ -1302,11 +1306,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     m = sub.add_parser(
         "models",
-        help="list a provider's public models (OpenRouter, TrustedRouter, Vercel AI Gateway); no key is sent",
+        help="list a provider's public models (OpenRouter, TrustedRouter, MartLLM, Vercel AI Gateway); no key is sent",
     )
     m.add_argument("--config", help="TOML config path")
     m.add_argument(
-        "--provider", dest="catalog_vendor", required=True, choices=["openrouter", "trustedrouter", "vercel"]
+        "--provider",
+        dest="catalog_vendor",
+        required=True,
+        choices=["openrouter", "trustedrouter", "martllm", "vercel"],
     )
     m.add_argument("--vision", action="store_true", help="only models that take images")
     m.add_argument("--tools", action="store_true", help="only models that call tools")
@@ -1319,7 +1326,7 @@ def build_parser() -> argparse.ArgumentParser:
     key_check.add_argument(
         "--vendor",
         required=True,
-        choices=["openai", "anthropic", "gemini", "openrouter", "trustedrouter", "deepseek"],
+        choices=["openai", "anthropic", "gemini", "openrouter", "trustedrouter", "martllm", "deepseek"],
     )
     key_check.set_defaults(func=cmd_key_check)
 

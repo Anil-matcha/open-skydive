@@ -52,6 +52,8 @@ public enum BrainLaunch {
                  defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
         Provider(name: "TrustedRouter", vendor: "trustedrouter", keyAccount: "TRUSTEDROUTER_API_KEY",
                  defaultModel: "google/gemini-3.1-flash-lite", keyHint: "One key for many models: trustedrouter.com/console/api-keys"),
+        Provider(name: "MartLLM", vendor: "martllm", keyAccount: "MARTLLM_API_KEY",
+                 defaultModel: "google/gemini-3.1-flash-lite", keyHint: "One key for many models: martllm.com/dashboard/keys"),
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
                  defaultModel: "qwen2.5vl:7b", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
