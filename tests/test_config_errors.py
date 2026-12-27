@@ -30,6 +30,7 @@ def test_doctor_reports_explicit_config_errors_before_checking_permissions(kind,
 
 def test_explicit_config_expands_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() reads USERPROFILE on Windows
     monkeypatch.delenv("OPENSKYDIVE_MAX_TURNS", raising=False)
     (tmp_path / "openskydive-test.toml").write_text("max_turns = 29\n", encoding="utf-8")
     assert config.load_config("~/openskydive-test.toml").max_turns == 29

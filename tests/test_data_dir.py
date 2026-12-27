@@ -1,6 +1,7 @@
 """~/.openskydive holds the brain's control socket, so it must stay private (0700)."""
 
 import os
+import subprocess
 import sys
 
 import pytest
@@ -17,37 +18,73 @@ def mode(path):
     return path.stat().st_mode & 0o777
 
 
+def assert_private_dir(path):
+    if sys.platform == "win32":
+        from openskydive.providers import windows_trust
+
+        assert windows_trust.is_private(path)
+    else:
+        assert mode(path) == 0o700
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    if sys.platform == "win32":
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() reads USERPROFILE on Windows
     return tmp_path
 
 
 def test_task_store_creates_a_private_data_dir(home):
     TaskStore(home / ".openskydive" / "tasks.sqlite").close()
-    assert mode(home / ".openskydive") == 0o700
+    assert_private_dir(home / ".openskydive")
 
 
 def test_cli_then_brain_works_on_a_fresh_home(home):
     TaskStore(home / ".openskydive" / "tasks.sqlite").close()
-    assert socket_path(8765) == home / ".openskydive" / "control-8765.sock"
+    suffix = "json" if sys.platform == "win32" else "sock"
+    assert socket_path(8765) == home / ".openskydive" / f"control-8765.{suffix}"
 
 
 def test_brain_tightens_a_dir_others_could_only_read(home):
-    (home / ".openskydive").mkdir(mode=0o755)
-    (home / ".openskydive").chmod(0o755)
+    d = home / ".openskydive"
+    if sys.platform == "win32":
+        from openskydive.providers import windows_trust
+
+        windows_trust.create_private_dir(d)
+        # Users may read and execute the folder, but nobody else may write to it.
+        subprocess.run(["icacls", str(d), "/grant", "*S-1-5-32-545:(OI)(CI)(RX)"], check=True, capture_output=True)
+        assert not windows_trust.is_private(d)
+        socket_path(8765)
+        assert windows_trust.is_private(d)
+        return
+    d.mkdir(mode=0o755)
+    d.chmod(0o755)
     socket_path(8765)
-    assert mode(home / ".openskydive") == 0o700
+    assert mode(d) == 0o700
 
 
-@pytest.mark.parametrize("unsafe", [0o775, 0o777, 0o757])
+UNSAFE_GRANTS = ["*S-1-5-32-545:(OI)(CI)(M)", "*S-1-1-0:(OI)(CI)(F)", "*S-1-5-11:(OI)(CI)(W)"]
+UNSAFE_MODES = [0o775, 0o777, 0o757]
+
+
+@pytest.mark.parametrize("unsafe", UNSAFE_GRANTS if sys.platform == "win32" else UNSAFE_MODES)
 def test_brain_still_refuses_a_dir_others_could_write(home, unsafe, monkeypatch):
     monkeypatch.setattr(server, "is_private_group", lambda gid: False)  # a group other people are in
-    (home / ".openskydive").mkdir()
-    (home / ".openskydive").chmod(unsafe)
+    d = home / ".openskydive"
+    d.mkdir()
+    if sys.platform == "win32":
+        from openskydive.providers import windows_trust
+
+        subprocess.run(["icacls", str(d), "/grant", unsafe], check=True, capture_output=True)
+        with pytest.raises(PermissionError):
+            socket_path(8765)
+        assert not windows_trust.is_private(d)
+        return
+    d.chmod(unsafe)
     with pytest.raises(PermissionError):
         socket_path(8765)
-    assert mode(home / ".openskydive") == unsafe
+    assert mode(d) == unsafe
 
 
 @posix_only
