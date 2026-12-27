@@ -6,6 +6,9 @@
   </picture>
 </h1>
 
+<p align="center"><a href="https://youtu.be/Ak2X5R_5OBk"><img src="https://i.ytimg.com/vi/Ak2X5R_5OBk/maxresdefault.jpg" width="720"></a></p>
+<p align="center"><a href="https://youtu.be/Ak2X5R_5OBk"><b>▶ Watch: How To use Free Uncensored Grok Bot Alternative: 800+ Video, Image and LLM Tools (How to Get Them) </b></a></p>
+
 <p align="center"><b>Say what you want. Your Mac does it.</b></p>
 
 <p align="center"><img src="assets/openskydive-cover.png" alt="Open Skydive: a voice-and-screen agent for macOS, Windows and Linux" width="720"></p>
