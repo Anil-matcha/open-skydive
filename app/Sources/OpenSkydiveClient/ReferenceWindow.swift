@@ -48,6 +48,8 @@ final class ReferenceCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var watchdog: Timer?
     private var lastFrame = ProcessInfo.processInfo.systemUptime
     private var stopped = false
+    /// The newest picture, re-sent while the window is unchanged. Only touched on `queue`.
+    private var lastJPEG: Data?
     var onFrame: (Data) -> Void = { _ in }
     var onStop: () -> Void = {}
 
@@ -115,8 +117,14 @@ final class ReferenceCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             DispatchQueue.main.async { [weak self] in self?.stop() }
             return
         }
-        guard status == .complete, let buffer = sample.imageBuffer,
-              let jpeg = ScreenCapturer.jpeg(buffer, quality: 0.7, context: context), jpeg.count <= 256 * 1024 else { return }
+        // A static window only reports idle: without this heartbeat the watchdog
+        // would stop sharing it after a few seconds.
+        if status == .complete, let buffer = sample.imageBuffer {
+            lastJPEG = ScreenCapturer.jpeg(buffer, quality: 0.7, context: context).flatMap { $0.count <= 256 * 1024 ? $0 : nil }
+        } else if status != .idle {
+            return
+        }
+        guard let jpeg = lastJPEG else { return }
         let now = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopped, ProcessInfo.processInfo.systemUptime - now < 2 else { return }
