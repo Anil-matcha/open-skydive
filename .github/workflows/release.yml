@@ -9,6 +9,8 @@
 # environment (MACOS_CERT_P12 as base64, MACOS_CERT_PASSWORD, MACOS_SIGN_ID);
 # notarization runs only when NOTARY_KEY (the .p8 text), NOTARY_KEY_ID and
 # NOTARY_ISSUER exist there too.
+# The Windows executables and MSI are unsigned until the signing secrets exist
+# in the `release` environment (WINDOWS_CERT_PFX as base64, WINDOWS_CERT_PASSWORD).
 name: Release
 
 on:
@@ -145,6 +147,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     if: vars.OPENSKYDIVE_PY_URL != '' && vars.OPENSKYDIVE_PY_SHA256 != ''
+    # The signing secrets live in this environment only (Settings,
+    # Environments, release), so no other job or workflow can read them.
+    environment: release
+    env:
+      HAS_SIGNING: ${{ secrets.WINDOWS_CERT_PFX != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -154,16 +161,33 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
-      - name: Build the MSI
+      - name: Write Windows signing certificate to a temporary file
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "windows-signing.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:CERT_PFX))
+      - name: Build the MSI (unsigned unless signing secrets exist)
         shell: pwsh
         env:
           PY_URL: ${{ vars.OPENSKYDIVE_PY_URL }}
           PY_SHA256: ${{ vars.OPENSKYDIVE_PY_SHA256 }}
           TAG: ${{ github.ref_name }}
+          OPENSKYDIVE_WIN_CERT_PASSWORD: ${{ env.HAS_SIGNING == 'true' && secrets.WINDOWS_CERT_PASSWORD || '' }}
         run: |
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)') { throw "tag $env:TAG is not vMAJOR.MINOR.PATCH" }
           $version = $Matches[1]
-          clients/windows/packaging/build-msi.ps1 -PythonUrl "$env:PY_URL" -PythonSha256 "$env:PY_SHA256" -Version $version
+          $params = @{
+            PythonUrl    = $env:PY_URL
+            PythonSha256 = $env:PY_SHA256
+            Version      = $version
+          }
+          if ($env:HAS_SIGNING -eq 'true') {
+            $params.SignCertPath = Join-Path $env:RUNNER_TEMP "windows-signing.pfx"
+          }
+          clients/windows/packaging/build-msi.ps1 @params
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item "clients/windows/packaging/out/OpenSkydive-$version-x64.msi" out/OpenSkydive-windows-x64.msi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -172,6 +196,12 @@ jobs:
           path: out/OpenSkydive-windows-x64.msi
           if-no-files-found: error
           retention-days: 7
+      - name: Remove the signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "windows-signing.pfx"
+          if (Test-Path -LiteralPath $certPath) { Remove-Item -LiteralPath $certPath -Force }
 
   release:
     name: draft-release
