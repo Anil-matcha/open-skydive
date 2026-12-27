@@ -1,11 +1,15 @@
 """Exercise the Live contract with scripted model choices, no real audio or input."""
 
 import asyncio
+import json
+from unittest.mock import AsyncMock
 
 import pytest
 
 from openskydive.live.agent import LIVE_PROMPT, TOOLS
 from openskydive.live.base import LiveEvent
+from openskydive.live.openai import OpenAIRealtimeBackend
+from openskydive.live.writing import LiveWriting
 from test_server import ack, client, send, until
 
 CAPS = ["ax.query", "live.writing"]
@@ -98,8 +102,14 @@ def test_activity_never_writes_a_partial_draft_or_reuses_a_previous_field():
             await backend.q.put(LiveEvent("activity", active=False))
             await backend.q.put(LiveEvent("interrupted"))
             assert not (await call(backend, "insert_draft", ref=first["ref"], text="stale"))["ok"]
+            await backend.q.put(LiveEvent("transcript_in", text="late", final=True))
+            assert await call(backend, "writing_context") == {"editable": False}
+            await backend.q.put(LiveEvent("activity", active=True))
+            await backend.q.put(LiveEvent("activity", active=False))
             _, second = await utterance(ws, backend, "Can you see this?", editable=False)
             assert second == {"editable": False}
+            await backend.q.put(LiveEvent("activity", active=True))
+            await backend.q.put(LiveEvent("activity", active=False))
             _, third = await utterance(ws, backend, "Another box")
             assert third["ref"] != first["ref"]
             assert not (await call(backend, "insert_draft", ref=first["ref"], text="stale"))["ok"]
@@ -140,5 +150,91 @@ def test_escape_cancels_an_outstanding_focus_query():
             await send(ws, "ax.result", query_id=key, editable=True, elements=[])
             assert agent.writing.query is None and key not in s.pending
             assert s.live is None and not s.acted
+
+    asyncio.run(run())
+
+
+def test_realtime_transcript_after_response_done_cannot_rebind_the_draft():
+    async def run():
+        session = AsyncMock()
+        session.request.return_value = {"editable": True}
+        session.live_draft.return_value = {"ok": True}
+        writing = LiveWriting(session)
+        backend = OpenAIRealtimeBackend(api_key="test")
+        backend._ws = AsyncMock()
+        events = backend.events()
+
+        async def receive(kind, **fields):
+            backend._ws.recv.return_value = json.dumps({"type": kind, **fields})
+            writing.observe(await anext(events))
+
+        await receive("input_audio_buffer.speech_started", item_id="first")
+        await receive("input_audio_buffer.speech_stopped", item_id="first")
+        hint = await writing.context()
+        field = writing.field_id
+        await receive("response.done", response={"status": "completed"})
+        await receive("conversation.item.input_audio_transcription.completed", item_id="first", transcript="See you")
+        assert await writing.context() == hint
+        session.request.assert_awaited_once()
+        assert await writing.insert(hint["ref"], "See you.") == {"ok": True}
+        session.live_draft.assert_awaited_once_with("See you.", field)
+
+        # A late transcript must not resurrect an already consumed field.
+        await receive("input_audio_buffer.speech_started", item_id="second")
+        await receive("input_audio_buffer.speech_stopped", item_id="second")
+        second = await writing.context()
+        assert second["ref"] != hint["ref"]
+        assert (await writing.insert(second["ref"], "One more."))["ok"]
+        await receive("response.done", response={"status": "completed"})
+        await receive("conversation.item.input_audio_transcription.delta", item_id="second", delta="One")
+        assert not (await writing.context())["editable"]
+        await receive("input_audio_buffer.speech_started", item_id="third")
+        await receive("input_audio_buffer.speech_stopped", item_id="third")
+        third = await writing.context()
+        await receive("response.done", response={"status": "completed"})
+        await receive("conversation.item.input_audio_transcription.completed", item_id="second", transcript="One more")
+        assert await writing.context() == third
+        assert session.request.await_count == 3
+        await events.aclose()
+
+    asyncio.run(run())
+
+
+def test_transcript_only_backend_binds_once_per_utterance():
+    async def run():
+        session = AsyncMock()
+        session.request.return_value = {"editable": True}
+        writing = LiveWriting(session)
+        writing.observe(LiveEvent("transcript_in", text="See"))
+        first = await writing.context()
+        writing.observe(LiveEvent("transcript_in", text="See you.", final=True))
+        assert await writing.context() == first
+        writing.observe(LiveEvent("transcript_in", text="Another draft"))
+        second = await writing.context()
+        assert first["ref"] != second["ref"]
+        writing.observe(LiveEvent("turn_complete"))
+        writing.observe(LiveEvent("transcript_in", text="Third draft"))
+        assert (await writing.context())["ref"] != second["ref"]
+        assert session.request.await_count == 3
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_live_draft_waits_for_confirmation_before_dispatch(approved):
+    async def run():
+        options = dict(capabilities=CAPS, target_app="FixtureApp", confirm_every_action=True)
+        async with client("background", **options) as (ws, s):
+            backend = await start(ws, s)
+            key, hint = await utterance(ws, backend, "See you")
+            draft = asyncio.create_task(call(backend, "insert_draft", ref=hint["ref"], text="See you."))
+            confirmation = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=confirmation["confirm_id"], approved=approved)
+            if approved:
+                (cmd,) = (await until(ws, "computer.commands"))["cmds"]
+                assert cmd["field_id"] == key and cmd["line"] == 'type "See you."'
+                await ack(ws, cmd)
+            assert (await draft)["ok"] is approved
+            assert not (await call(backend, "insert_draft", ref=hint["ref"], text="Repeat"))["ok"]
 
     asyncio.run(run())

@@ -237,6 +237,7 @@ public final class ClientSession {
                 DispatchQueue.main.async { self?.userInput(d) }
             }
             if config.liveWriting {
+                t.confirmationTarget = { [weak self] in self?.overlay?.confirmationTarget ?? (nil, false) }
                 t.onEdit = { [weak self] point in
                     guard let self, self.live != nil else { return }
                     self.writing.edited(point, at: self.clock.now())

@@ -64,6 +64,7 @@ class LiveWriting:
         self.offered = ""
         self.start_time = 0.0
         self.speaking = False
+        self.uses_activity = False
         self.next_transcript = True
 
     def clear(self) -> None:
@@ -75,26 +76,34 @@ class LiveWriting:
         self.speaking = False
 
     def observe(self, event) -> None:
-        # Some backends report the input transcript without speech activity.
-        # Begin the local AX check before tool reasoning can delay it.
-        starting = event.kind == "activity" and event.active
-        # A previous model response can finish while the user is already
-        # speaking again. Its completion must never release this speech guard.
-        fallback = event.kind == "transcript_in" and self.next_transcript and not self.speaking and event.text.strip()
-        if starting or fallback:
-            self.clear()
-            self.next_transcript = False
-            self.start_time = time.monotonic()
-            self.field_id = "w_" + uuid.uuid4().hex
-            self.query = asyncio.create_task(
-                self.session.request(self.field_id, "ax.query", 2.0, query_id=self.field_id, writing=True)
-            )
+        # Once the backend reports speech starts, only a new start may bind
+        # another field. Transcription can finish after response.done, after
+        # insertion or even during the next utterance. Keep this across clear().
         if event.kind == "activity":
+            if event.active:
+                self.uses_activity = True
+                self._begin()
             self.speaking = event.active
-        if not self.speaking and ((event.kind == "transcript_in" and event.final) or event.kind == "turn_complete"):
-            self.next_transcript = True
-        if event.kind == "interrupted" and not self.speaking:
+        elif event.kind == "interrupted" and not self.speaking:
             self.clear()
+        elif not self.uses_activity:
+            # Transcript-only backends may send several fragments per utterance.
+            if event.kind == "transcript_in":
+                if self.next_transcript and event.text.strip():
+                    self._begin()
+                if event.final:
+                    self.next_transcript = True
+            elif event.kind == "turn_complete":
+                self.next_transcript = True
+
+    def _begin(self) -> None:
+        self.clear()
+        self.next_transcript = False
+        self.start_time = time.monotonic()
+        self.field_id = "w_" + uuid.uuid4().hex
+        self.query = asyncio.create_task(
+            self.session.request(self.field_id, "ax.query", 2.0, query_id=self.field_id, writing=True)
+        )
 
     async def context(self) -> dict:
         query = self.query

@@ -72,6 +72,77 @@ import Testing
         }
     }
 
+    @MainActor @Test func approvingThePillKeepsOnlyTheOriginalSelection() async throws {
+        let pill = CGRect(x: 200, y: 100, width: 100, height: 34)
+        let click = ObservedInput(kind: .mouseDown, time: 1, x: 250, y: 114)
+        let enter = ObservedInput(kind: .keyDown, keyCode: Keys.codes["return"], time: 1)
+        for input in [click, enter] {
+            let overlay = OverlayController()
+            var config = SessionConfig()
+            config.liveWriting = true
+            config.confirmEveryAction = true
+            let s = ClientSession(config: config, overlay: overlay)
+            s.handle(Envelope(type: EventType.liveState, ts: 0, data: ["on": true]))
+            let tap = UserInputTap(clock: s.clock)
+            tap.onEdit = { s.writing.edited($0, at: s.clock.now()) }
+            // Simulate a visible panel without creating a real window.
+            tap.confirmationTarget = {
+                guard overlay.model.confirm != nil else { return (nil, false) }
+                return (overlay.model.pillRect, input.kind == .keyDown)
+            }
+
+            var writes: [String] = []
+            var sameSelection = true
+            let field = VoiceField(stillFocused: { sameSelection }, replaceSelection: { writes.append($0); return true })
+            var results: [Bool] = []
+            s.events.commandDone = { _, out in results.append(out.ok) }
+            for id in ["same", "moved"] {
+                s.writing.begin(id, at: s.clock.now())
+                _ = s.writing.result(id, field, at: s.clock.now())
+                s.confirm(ConfirmRequest(confirmID: id, cmdID: nil, summary: "Insert draft", countdown: 10))
+                overlay.model.pillRect = pill
+                sameSelection = id == "same"
+                tap.handle(input)
+                overlay.model.answerConfirm(true)
+                var cmd = WireCommand(cmdID: id, line: "type \"Draft\"", mode: "background")
+                cmd.field_id = id
+                s.queue = [cmd]
+                s.pump()
+                for _ in 0..<100 where s.busy { try await Task.sleep(for: .milliseconds(10)) }
+            }
+            #expect(results == [true, false])
+            #expect(writes == ["Draft"])
+            #expect(s.executor.postedCount == 0)
+        }
+    }
+
+    @Test func onlyThePillsOwnGestureIsExemptFromDraftInvalidation() {
+        let tap = UserInputTap(clock: SessionClock())
+        let rect = CGRect(x: 100, y: 100, width: 50, height: 30)
+        let click = ObservedInput(kind: .mouseDown, time: 1, x: 110, y: 110)
+        let enter = ObservedInput(kind: .keyDown, keyCode: Keys.codes["return"], time: 1)
+        var edits = 0
+        tap.onEdit = { _ in edits += 1 }
+        tap.confirmationTarget = { (rect, false) }
+        tap.handle(enter) // Return belongs to the editor.
+        tap.handle(ObservedInput(kind: .mouseDown, time: 2, x: 50, y: 100))
+        #expect(edits == 2)
+        tap.confirmationTarget = { (nil, true) }
+        tap.handle(click) // No clickable pill at this location.
+        tap.handle(ObservedInput(kind: .keyDown, keyCode: Keys.codes["a"], time: 3))
+        #expect(edits == 4)
+
+        // Even confirmation gestures still go through the input arbiter.
+        tap.agentBusy = { true }
+        tap.confirmationTarget = { (rect, true) }
+        #expect(tap.handle(click) == .interrupt)
+        #expect(tap.handle(enter) == .interrupt)
+        #expect(edits == 4)
+        #expect(tap.handle(ObservedInput(kind: .keyDown, keyCode: 53, time: 4)) == .interrupt)
+        #expect(tap.handle(ObservedInput(kind: .keyDown, keyCode: 53, time: 4.2)) == .killAll)
+        #expect(edits == 6)
+    }
+
     @Test func lateProbesChangedFieldsAndEscapeCannotRedirectADraft() {
         let s = session()
         let focus = s.writing

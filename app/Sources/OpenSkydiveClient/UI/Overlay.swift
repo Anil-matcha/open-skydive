@@ -249,6 +249,17 @@ public final class OverlayController {
     /// pill can reach the model through a frame.
     public private(set) var visibleToCapture = false
 
+    /// Match the tap's Quartz coordinates. A pending question alone does
+    /// not give us Return in the editor or clicks through a hidden panel.
+    var confirmationTarget: (pill: CGRect?, handlesReturn: Bool) {
+        guard model.visible, model.confirm != nil else { return (nil, false) }
+        let pill = model.pillRect.flatMap { rect in
+            panels.contains { $0.isVisible && !$0.ignoresMouseEvents && CGDisplayBounds($0.displayID).intersects(rect) }
+                ? rect : nil
+        }
+        return (pill, panels.contains { $0.isVisible && $0.isKeyWindow })
+    }
+
     /// Window numbers to exclude from capture by id (belt and braces).
     public var windowNumbers: [Int] { panels.map(\.windowNumber) }
 

@@ -112,7 +112,9 @@ remains visible to Live. The model can misinterpret intent, so review drafts.
 
 Draft insertion uses the current safety policy. It replaces the selection
 or inserts at the caret in the original field without pressing Return.
-A changed field, caret or selection cancels the draft. Secure fields and
+If asked, approve on the confirmation pill. The app checks the original
+field, caret and selection again after approval. Changing any of them
+cancels the draft. Secure fields and
 apps that cannot report the selection range or replace selected text through
 Accessibility are unsupported. Dry-run simulates insertion,
 Guide never writes, and **Esc twice** stops Live. Push to talk is unchanged.

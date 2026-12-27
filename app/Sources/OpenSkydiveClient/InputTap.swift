@@ -12,6 +12,8 @@ public final class UserInputTap {
     public var onEscape: (() -> Void)?
     /// A physical click (point) or key down (nil). Never forward key identities.
     var onEdit: ((CGPoint?) -> Void)?
+    /// Only the visible confirmation panel can own a click or Return.
+    var confirmationTarget: (() -> (pill: CGRect?, handlesReturn: Bool))?
     /// Whether commands are in flight (user input interrupts only then).
     public var agentBusy: () -> Bool = { false }
     public private(set) var arbiter = InputArbiter()
@@ -58,9 +60,17 @@ public final class UserInputTap {
     @discardableResult
     public func handle(_ input: ObservedInput) -> InputArbiter.Decision {
         if input.kind == .keyDown, input.keyCode == 53, !input.isOurs { onEscape?() }
-        if !input.isOurs {
-            if input.kind == .mouseDown, let x = input.x, let y = input.y { onEdit?(CGPoint(x: x, y: y)) }
-            if input.kind == .keyDown { onEdit?(nil) }
+        if !input.isOurs, let onEdit {
+            // The tap runs before the pill can send confirm.reply. Keep the
+            // original binding for that gesture only, without bypassing takeover.
+            if input.kind == .mouseDown, let x = input.x, let y = input.y {
+                let point = CGPoint(x: x, y: y)
+                if confirmationTarget?().pill?.contains(point) != true { onEdit(point) }
+            }
+            if input.kind == .keyDown,
+               input.keyCode != Keys.codes["return"] || confirmationTarget?().handlesReturn != true {
+                onEdit(nil)
+            }
         }
         let d = arbiter.observe(input, agentBusy: agentBusy())
         if d != .ignore { onDecision?(d, input) }
