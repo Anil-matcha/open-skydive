@@ -171,3 +171,10 @@ def test_codex_trust_accepts_owner_rights_ace(desktop, tmp_path):
     desktop.GetAclInformation.side_effect = info
     desktop.GetAce.side_effect = ace
     assert trust.safe_owner(tmp_path) is True
+
+
+def test_private_dacl_names_the_current_user(monkeypatch):
+    from openskydive.providers import windows_trust
+
+    monkeypatch.setattr(windows_trust, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
+    assert windows_trust._private_sddl().endswith("(A;OICI;FA;;;S-1-5-21-1-2-3-1001)")

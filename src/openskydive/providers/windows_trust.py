@@ -255,12 +255,18 @@ def is_private(path: Path) -> bool:
         return False
 
 
+def _private_sddl() -> str:
+    # OWNER RIGHTS alone is not enough: a folder created from an elevated shell
+    # is owned by Administrators, which a later normal run cannot use.
+    return f"{_PRIVATE_SDDL}(A;OICI;FA;;;{_current_user_sid()})"
+
+
 def restrict(path: Path) -> None:
     """Replace a directory's DACL with the protected owner-only DACL of 0o700."""
     kernel32, advapi32 = _apis()
     descriptor = ctypes.c_void_p()
     if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        _PRIVATE_SDDL, _SDDL_REVISION_1, ctypes.byref(descriptor), None
+        _private_sddl(), _SDDL_REVISION_1, ctypes.byref(descriptor), None
     ):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
