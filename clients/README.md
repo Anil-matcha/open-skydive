@@ -64,6 +64,7 @@ openskydive-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide] 
 | Full screen (default) | root window, RandR monitors | ScreenCast portal, monitor source, PipeWire (`pipewire` feature) |
 | Private mode (fail closed) | the target's own window pixmaps (Composite) on a black frame; windows by `_NET_WM_PID` plus /proc start time; a window shows only after Damage reports the app redrew all of it since its pixmap was made (first redirect, map, resize) | ScreenCast portal, window source (the compositor streams that one window) |
 | Accessibility (Private mode only) | AT-SPI over zbus, only connections whose pid (and start time) is the target, checked again for every bus name met while walking; password text never read; full-screen runs never touch AT-SPI | same |
+| Guide drawing | circle, arrow, highlight, point and clear on a click-through, shaped override-redirect window; fades after 6 s, one Esc clears | none yet (acknowledged as no input) |
 | Background mode | AT-SPI Action (a press-like action only, never "action 0"), EditableText, Component.GrabFocus; pointer and keyboard untouched; coordinate input refused | same |
 | Drive mode | XTest (refused while the user holds a modifier) | RemoteDesktop portal |
 | Esc twice | XInput2 raw events; XTest input is tagged as the agent's | GlobalShortcuts portal stop shortcut (default Super+Esc), stops everything at once; counts only when the compositor reports the keys it bound |

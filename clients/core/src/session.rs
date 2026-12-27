@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
-use crate::lines::{self, Line};
+use crate::backend::{AxAction, Backends, Overlay, Shape};
+use crate::lines::{self, Line, Mark};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
@@ -65,6 +65,8 @@ pub struct Client<T: Transport> {
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
     table_serial: u32,
+    /// Where Guide's drawings go; without one they are acknowledged as no input.
+    overlay: Option<Box<dyn Overlay>>,
     arbiter: InputArbiter,
     in_flight: Vec<String>,
     stopped: bool,
@@ -95,6 +97,7 @@ impl<T: Transport> Client<T> {
             tables: VecDeque::new(),
             last_table: None,
             table_serial: 0,
+            overlay: None,
             arbiter: InputArbiter::new(),
             in_flight: Vec::new(),
             stopped: false,
@@ -377,6 +380,9 @@ impl<T: Transport> Client<T> {
             return Err("bad_command: stopped by the user".into());
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        if let Line::Draw(mark) = &line {
+            return self.draw(c, mark);
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -443,6 +449,105 @@ impl<T: Transport> Client<T> {
                 Vec::new()
             }
         }
+    }
+
+    /// Where Guide's drawings go (an OS overlay above every window).
+    pub fn set_overlay(&mut self, overlay: Box<dyn Overlay>) {
+        self.overlay = Some(overlay);
+    }
+
+    /// Let old drawings fade; true while any is still on screen.
+    pub fn tick_overlay(&mut self) -> bool {
+        self.overlay.as_mut().is_some_and(|o| o.tick())
+    }
+
+    /// After the task ended: leave the last drawings up until they fade, at
+    /// most `limit`. Esc clears them, Esc twice stops. The task is already
+    /// done, so a brain that disconnects now is logged, not a run error.
+    pub fn linger(&mut self, limit: Duration) {
+        const STEP: Duration = Duration::from_millis(100);
+        let end = Instant::now() + limit;
+        let mut connected = true;
+        while !self.stopped && Instant::now() < end && self.tick_overlay() {
+            let step = self.poll_user().and_then(|_| match connected {
+                true => self.pump(STEP).map(|_| ()),
+                false => Ok(()),
+            });
+            if let Err(e) = step {
+                self.log.push(format!("after the task ended: {e}"));
+                connected = false;
+            }
+            if !connected {
+                std::thread::sleep(STEP);
+            }
+        }
+    }
+
+    /// A drawing line, in any mode: it posts no input. Mapped through its
+    /// frame like a click; acknowledged as no input without an overlay.
+    fn draw(&mut self, c: &WireCommand, mark: &Mark) -> Result<Value, String> {
+        if self.overlay.is_none() {
+            return Ok(json!({ "via": "noop" }));
+        }
+        let shape = match mark {
+            Mark::Clear => None,
+            _ => Some(self.shape_of(c, mark)?),
+        };
+        let overlay = self.overlay.as_mut().ok_or("no overlay")?;
+        match shape {
+            Some(shape) => overlay.show(shape)?,
+            None => overlay.clear()?,
+        }
+        Ok(json!({ "via": "overlay" }))
+    }
+
+    fn shape_of(&self, c: &WireCommand, mark: &Mark) -> Result<Shape, String> {
+        let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+        let m = self
+            .frames
+            .iter()
+            .find(|(s, _)| *s == seq)
+            .map(|(_, m)| *m)
+            .ok_or("no_frame_mapping")?;
+        let [fw, fh] = m.frame;
+        // Shapes may reach past the frame's edge; points are clamped into it.
+        let at = |x: i64, y: i64| m.to_global(x.clamp(0, fw as i64 - 1), y.clamp(0, fh as i64 - 1));
+        let scale = m.region[2] / fw.max(1) as f64;
+        Ok(match *mark {
+            Mark::Circle { x, y, r } => {
+                let (cx, cy) = at(x, y)?;
+                Shape::Circle {
+                    cx,
+                    cy,
+                    r: r as f64 * scale,
+                }
+            }
+            Mark::Arrow { x1, y1, x2, y2 } => {
+                let ((x1, y1), (x2, y2)) = (at(x1, y1)?, at(x2, y2)?);
+                Shape::Arrow { x1, y1, x2, y2 }
+            }
+            Mark::Highlight { x, y, w, h } => {
+                let ((x1, y1), (x2, y2)) = (at(x, y)?, at(x.saturating_add(w), y.saturating_add(h))?);
+                Shape::Rect {
+                    x: x1,
+                    y: y1,
+                    w: x2 - x1,
+                    h: y2 - y1,
+                }
+            }
+            Mark::Point { x, y } => {
+                let (x, y) = at(x, y)?;
+                Shape::Point { x, y }
+            }
+            Mark::PointElement { n } => {
+                let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
+                let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
+                let el = table.iter().find(|e| e.n == Some(n)).ok_or("stale_target")?;
+                let (x, y) = at(el.x.saturating_add(el.w / 2), el.y.saturating_add(el.h / 2))?;
+                Shape::Point { x, y }
+            }
+            Mark::Clear => return Err("clear has no shape".into()),
+        })
     }
 
     /// The OS user-input monitor, polled between brain messages and before
@@ -551,6 +656,13 @@ impl<T: Transport> Client<T> {
     /// guide mode (the user keeps working elsewhere there). Esc twice applies
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
+        // One Esc from the user clears every drawing (twice still stops everything).
+        if e.tag != safety::EVENT_TAG
+            && matches!(e.kind, safety::UserEventKind::KeyDown { escape: true })
+            && let Some(o) = self.overlay.as_mut()
+        {
+            let _ = o.clear();
+        }
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
         let busy = interrupts && (!self.in_flight.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);

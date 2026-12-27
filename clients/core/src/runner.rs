@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::backend::Backends;
+use crate::backend::{Backends, Overlay};
 use crate::fakes;
 use crate::privacy::{CaptureScope, TargetBinding};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
@@ -109,9 +109,14 @@ pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     }
 }
 
+/// How long drawings may stay on screen after the task ended.
+const LINGER: Duration = Duration::from_secs(7);
+
 /// What an OS binary adds to [`run`]: the real Private-mode target and the
 /// user-input monitor (low-level hooks on Windows).
 pub struct RunHooks {
+    /// Where Guide's drawings go; without one they are acknowledged only.
+    pub overlay: Option<Box<dyn Overlay>>,
     /// The app instance `--private NAME` binds to.
     pub target: TargetBinding,
     /// User input from the OS monitor. The session owns it and polls it
@@ -127,6 +132,7 @@ pub fn run(client_name: &str, a: &Args, backends: Backends) -> Result<Vec<String
         a,
         backends,
         RunHooks {
+            overlay: None,
             target: FAKE_TARGET,
             user_events: Box::new(Vec::new),
         },
@@ -160,6 +166,9 @@ pub fn run_with_memory(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     let mut out = vec![format!("session {} with {}", created.session, created.brain)];
+    if let Some(overlay) = hooks.overlay {
+        c.set_overlay(overlay);
+    }
     if let (Some(app), Some(note)) = (&a.private, app_note) {
         c.set_memory(&format!("App-only note for {app}: {note}"))?;
         out.push(format!("app-only note active for {app}"));
@@ -188,6 +197,12 @@ pub fn run_with_memory(
             c.capture_once()?;
             last_frame = Instant::now();
         }
+        c.tick_overlay();
+    }
+    // Leave the last drawings up until they fade, as on macOS; Esc clears
+    // them, Esc twice stops.
+    if ended {
+        c.linger(LINGER);
     }
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).

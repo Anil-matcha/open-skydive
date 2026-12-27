@@ -172,6 +172,7 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
         t,
     };
     let hooks = openskydive_client_core::runner::RunHooks {
+        overlay: None,
         target: openskydive_client_core::runner::FAKE_TARGET,
         user_events: Box::new(move || {
             polls += 1;

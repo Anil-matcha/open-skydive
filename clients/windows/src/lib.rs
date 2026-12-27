@@ -98,6 +98,7 @@ pub fn main() -> i32 {
             &a,
             backends,
             RunHooks {
+                overlay: None,
                 target: FAKE_TARGET,
                 user_events: Box::new(Vec::new),
             },
@@ -128,6 +129,7 @@ fn real_with_note(a: &Args, app_note: Option<&str>) -> Result<Vec<String>, Strin
     let backends = win::backends(target)?;
     let monitor = win::monitor::Monitor::start()?;
     let hooks = RunHooks {
+        overlay: None,
         // Unused without --private (full screen binds nothing).
         target: target.unwrap_or(FAKE_TARGET),
         // The session owns the monitor; the hooks come off when it ends.
@@ -139,6 +141,7 @@ fn real_with_note(a: &Args, app_note: Option<&str>) -> Result<Vec<String>, Strin
 #[cfg(not(windows))]
 fn real(_: &Args) -> Result<Vec<String>, String> {
     let _ = RunHooks {
+        overlay: None,
         target: FAKE_TARGET,
         user_events: Box::new(Vec::new),
     };

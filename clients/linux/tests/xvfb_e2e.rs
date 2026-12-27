@@ -226,6 +226,7 @@ fn xvfb_end_to_end() {
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
         let monitor = openskydive_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
         let hooks = RunHooks {
+            overlay: real.overlay,
             target: real.target.unwrap_or(FAKE_TARGET),
             user_events: openskydive_linux::user_monitor(monitor),
         };

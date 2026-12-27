@@ -524,3 +524,126 @@ fn client_state_never_names_another_app() {
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(APP)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
 }
+
+/// Records what Guide drew.
+struct Drawn(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
+impl openskydive_client_core::backend::Overlay for Drawn {
+    fn show(&mut self, shape: openskydive_client_core::backend::Shape) -> Result<(), String> {
+        self.0.borrow_mut().push(format!("{shape:?}"));
+        Ok(())
+    }
+    fn clear(&mut self) -> Result<(), String> {
+        self.0.borrow_mut().push("clear".into());
+        Ok(())
+    }
+    fn tick(&mut self) -> bool {
+        !self.0.borrow().is_empty()
+    }
+}
+
+#[test]
+fn guide_draws_through_the_overlay_and_one_esc_clears_it() {
+    let (mut c, mut brain, h) = session(Mode::Guide, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    // Without an overlay the v1 lines are acknowledged as no input, not refused.
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c0", "line": "circle 640 360 20", "frame_seq": 1, "mode": "guide"}]),
+    );
+    assert_eq!(
+        (r[0]["ok"].clone(), r[0]["observed"]["via"].clone()),
+        (json!(true), json!("noop"))
+    );
+    let drawn = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    c.set_overlay(Box::new(Drawn(drawn.clone())));
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "circle 640 360 20", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c2", "line": "arrow 100 100 640 360", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c3", "line": "highlight 600 340 80 40", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c4", "line": "point 640 360 \"Save\"", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c5", "line": "clear", "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c6", "line": "circle 640 360 20", "frame_seq": 99, "mode": "guide"},
+            {"cmd_id": "c7", "line": "click 640 360", "frame_seq": 1, "mode": "guide"},
+        ]),
+    );
+    for result in &r[..5] {
+        assert_eq!(result["observed"]["via"], json!("overlay"), "{result}");
+    }
+    assert_eq!(r[5]["error"], json!("no_frame_mapping"));
+    assert!(r[6]["error"].as_str().unwrap().contains("guide mode never acts"));
+    let d = drawn.borrow().clone();
+    assert_eq!(d.len(), 5, "{d:?}");
+    assert!(
+        d[0].starts_with("Circle { cx: 640.5, cy: 360.5"),
+        "mapped like a click: {d:?}"
+    );
+    assert!(d[1].starts_with("Arrow") && d[2].starts_with("Rect") && d[3].starts_with("Point"));
+    assert_eq!(d[4], "clear");
+    assert!(h.posted.borrow().is_empty(), "drawing posts no input");
+    // One Esc from the user clears every drawing; the session goes on.
+    let esc = UserEvent {
+        kind: UserEventKind::KeyDown { escape: true },
+        tag: 0,
+        t: 5.0,
+    };
+    c.on_user_event(esc).unwrap();
+    assert_eq!(drawn.borrow().last().map(String::as_str), Some("clear"));
+    assert_eq!(drawn.borrow().len(), 6);
+    assert!(!c.stopped());
+}
+
+#[test]
+fn drawings_with_huge_numbers_are_clamped_not_overflowed() {
+    let (mut c, mut brain, _) = session(Mode::Guide, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let drawn = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    c.set_overlay(Box::new(Drawn(drawn.clone())));
+    let max = i32::MAX; // the largest number a line may carry
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": format!("highlight 600 340 {max} {max}"), "frame_seq": 1, "mode": "guide"},
+            {"cmd_id": "c2", "line": format!("highlight {max} {max} {max} {max}"), "frame_seq": 1, "mode": "guide"},
+        ]),
+    );
+    for result in &r {
+        assert_eq!(result["observed"]["via"], json!("overlay"), "{result}");
+    }
+    assert_eq!(drawn.borrow().len(), 2);
+    assert!(!drawn.borrow()[0].contains("w: -"), "{:?}", drawn.borrow());
+}
+
+#[test]
+fn a_brain_that_disconnects_after_the_task_leaves_the_drawings_up() {
+    let (mut c, brain, _) = session(Mode::Guide, false);
+    let ticks = std::rc::Rc::new(std::cell::Cell::new(0));
+    struct FadesAfter(std::rc::Rc<std::cell::Cell<u32>>);
+    impl openskydive_client_core::backend::Overlay for FadesAfter {
+        fn show(&mut self, _: openskydive_client_core::backend::Shape) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn tick(&mut self) -> bool {
+            self.0.set(self.0.get() + 1);
+            self.0.get() < 4
+        }
+    }
+    c.set_overlay(Box::new(FadesAfter(ticks.clone())));
+    drop(brain);
+    c.linger(Duration::from_secs(5));
+    assert_eq!(ticks.get(), 4, "kept up until they faded");
+    assert_eq!(c.log.len(), 1, "logged once: {:?}", c.log);
+    assert!(!c.stopped());
+}

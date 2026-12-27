@@ -33,6 +33,7 @@ pub mod display;
 pub mod input;
 pub mod keysyms;
 pub mod monitor;
+pub mod overlay;
 pub mod pixels;
 pub mod portal;
 pub mod proc;
@@ -78,6 +79,8 @@ pub struct Real {
     pub backends: Backends,
     pub target: Option<TargetBinding>,
     pub monitor: Option<ChannelMonitor>,
+    /// Guide's drawing layer (X11 only; None when it could not start).
+    pub overlay: Option<Box<dyn openskydive_client_core::backend::Overlay>>,
 }
 
 /// Acting modes need a way for the user to stop the agent.
@@ -97,6 +100,7 @@ pub fn run_real(a: &Args) -> Result<Vec<String>, String> {
     let real = real_backends(a.mode, a.private.as_deref())?;
     let monitor = require_monitor(a.mode, real.monitor)?;
     let hooks = RunHooks {
+        overlay: real.overlay,
         // Unused without --private (full screen binds nothing).
         target: real.target.unwrap_or(FAKE_TARGET),
         user_events: user_monitor(monitor),
@@ -213,6 +217,13 @@ mod linux {
                     Box::new(input::ElementsOnly)
                 };
                 let monitor = x11::start_monitor(tx).ok().map(|_| monitor);
+                let overlay = match crate::overlay::X11Overlay::new() {
+                    Ok(o) => Some(Box::new(o) as Box<dyn openskydive_client_core::backend::Overlay>),
+                    Err(err) => {
+                        eprintln!("no drawing overlay: {err}");
+                        None
+                    }
+                };
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -223,6 +234,7 @@ mod linux {
                     },
                     target,
                     monitor,
+                    overlay,
                 })
             }
             DisplayServer::Wayland => {
@@ -252,6 +264,7 @@ mod linux {
                     },
                     target,
                     monitor,
+                    overlay: None,
                 })
             }
         }
