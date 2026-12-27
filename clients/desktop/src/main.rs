@@ -14,10 +14,14 @@ use std::thread;
 use std::time::Duration;
 
 fn main() {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([740.0, 700.0])
+        .with_min_inner_size([560.0, 540.0]);
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([740.0, 700.0])
-            .with_min_inner_size([560.0, 540.0]),
+        viewport,
         ..Default::default()
     };
     if let Err(error) = eframe::run_native("OpenSkydive", options, Box::new(|_| Ok(Box::new(DesktopApp::new())))) {

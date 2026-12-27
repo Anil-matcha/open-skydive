@@ -17,6 +17,10 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of OpenSkydive is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- The same artwork as the macOS app, for the shortcut and Installed apps. -->
+    <Icon Id="openskydive.ico" SourceFile="$(sys.SOURCEFILEDIR)openskydive.ico" />
+    <Property Id="ARPPRODUCTICON" Value="openskydive.ico" />
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="OpenSkydive" />
     </StandardDirectory>
@@ -33,7 +37,7 @@
       <Environment Id="OpenSkydivePath" Name="PATH" Value="[INSTALLFOLDER]bin" Permanent="no" Part="last" Action="set" System="yes" />
     </Component>
     <Component Id="DesktopStartMenuShortcut" Directory="OpenSkydivePrograms" Guid="8CC454D2-0C15-41E5-8DE0-462318F6DEB4">
-      <Shortcut Id="OpenSkydiveDesktopShortcut" Name="OpenSkydive" Target="[INSTALLFOLDER]bin\openskydive-desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="OpenSkydiveDesktopShortcut" Name="OpenSkydive" Target="[INSTALLFOLDER]bin\openskydive-desktop.exe" WorkingDirectory="INSTALLFOLDER" Icon="openskydive.ico" />
       <RemoveFolder Id="RemoveOpenSkydivePrograms" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\OpenSkydive" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>

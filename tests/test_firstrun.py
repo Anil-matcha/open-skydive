@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from contextlib import asynccontextmanager
 from io import BytesIO
 
@@ -47,6 +48,7 @@ def _clear_keys(monkeypatch):
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "OPENROUTER_API_KEY",
+        "TRUSTEDROUTER_API_KEY",
         "DEEPSEEK_API_KEY",
         "TYPESAFE_API_KEY",
     ):
@@ -348,7 +350,10 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
         raise EOFError
 
     monkeypatch.setattr("builtins.input", no_tty)
-    assert main(["run", "--live", "--provider", "openai:gpt-test", "--text", "hi", "--no-tap"]) == 2
+    argv = ["run", "--live", "--provider", "openai:gpt-test", "--text", "hi"]
+    if sys.platform != "win32":
+        argv.append("--no-tap")  # Windows live input refuses --no-tap before the confirmation prompt
+    assert main(argv) == 2
     assert "no terminal" in capsys.readouterr().out
 
 

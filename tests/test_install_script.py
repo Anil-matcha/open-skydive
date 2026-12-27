@@ -21,6 +21,27 @@ SCRIPT = next((p for p in CANDIDATES if p.exists()), None)
 if SCRIPT is None:
     pytest.skip("install.sh not present", allow_module_level=True)
 
+
+def _find_sh() -> str | None:
+    found = shutil.which("sh")
+    if found:
+        return found
+    if sys.platform == "win32":
+        candidates = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "sh.exe",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Git" / "bin" / "sh.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Git" / "bin" / "sh.exe",
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+SH = _find_sh()
+if SH is None:
+    pytest.skip("sh is not available (install Git for Windows or a POSIX shell)", allow_module_level=True)
+
 IS_MAC = sys.platform == "darwin" and shutil.which("hdiutil") is not None
 DMG = "OpenSkydive-macOS.dmg"
 APPIMAGE = "OpenSkydive-linux-x86_64.AppImage"
@@ -46,7 +67,7 @@ def run(tmp_path: Path, release: Path, dest: Path, **extra: str) -> subprocess.C
         "OPENSKYDIVE_NO_OPEN": "1",
         **extra,
     }
-    return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=120)
+    return subprocess.run([SH, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=120)
 
 
 def leftovers(tmp_path: Path) -> list[Path]:
@@ -242,5 +263,5 @@ def test_unrendered_template_refuses_to_guess_a_repo(tmp_path):
     if "{{REPO_SLUG}}" not in SCRIPT.read_text(encoding="utf-8"):
         pytest.skip("rendered copy")
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "OPENSKYDIVE_OS": "Linux"}
-    r = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
+    r = subprocess.run([SH, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
     assert r.returncode != 0 and "unrendered template" in r.stderr

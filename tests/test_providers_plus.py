@@ -368,6 +368,46 @@ def test_catalog_with_no_network_and_no_cache_is_a_plain_error(offline, monkeypa
         catalog.load("openrouter", Config(data_dir=str(tmp_path)))
 
 
+def test_trustedrouter_catalog(offline, server, monkeypatch, tmp_path):
+    """Trimmed rows of https://api.trustedrouter.com/v1/models."""
+    rows = [
+        {
+            "id": "anthropic/claude-haiku-5.5",
+            "name": "Anthropic: Claude Haiku 5.5",
+            "context_length": 1000000,
+            "architecture": {
+                "modality": "text+image->text",
+                "input_modalities": ["text", "image"],
+                "output_modalities": ["text"],
+            },
+            "supported_parameters": ["tools", "tool_choice", "max_tokens"],
+        },
+        {
+            "id": "deepseek/deepseek-v4-flash",
+            "context_length": 1048576,
+            "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+            "supported_parameters": ["tools", "max_tokens"],
+        },
+        {"id": "openai/text-embedding-3-small", "architecture": {"output_modalities": ["embeddings"]}},
+    ]
+    monkeypatch.setenv("OPENSKYDIVE_TRUSTEDROUTER_BASE_URL", server.url + "/v1")
+    server.routes[("GET", "/v1/models")] = lambda _: (200, "application/json", json.dumps({"data": rows}).encode())
+    cat = catalog.load("trustedrouter", Config(data_dir=str(tmp_path)))
+    assert [m.id for m in cat.models] == ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-flash"]
+    assert [m.id for m in cat.filtered(vision=True, tools=True)] == ["anthropic/claude-haiku-5.5"]
+    assert offline == []
+
+
+@pytest.mark.parametrize("status, code", [(200, 0), (401, 1)])
+def test_trustedrouter_key_check(offline, server, monkeypatch, status, code):
+    """Its model list is public, so the check asks /key instead."""
+    monkeypatch.setenv("TRUSTEDROUTER_API_KEY", KEY)
+    monkeypatch.setenv("OPENSKYDIVE_TRUSTEDROUTER_BASE_URL", server.url + "/v1")
+    server.routes[("GET", "/v1/key")] = lambda _: (status, "application/json", b"{}")
+    assert main(["key-check", "--vendor", "trustedrouter"]) == code
+    assert [r["headers"]["authorization"] for r in server.requests] == [f"Bearer {KEY}"]
+
+
 def test_models_command_lists_only_qualifying_models(offline, server, monkeypatch, tmp_path, capsys):
     """Done check: `openskydive models --provider openrouter --vision --tools`."""
     catalog_cfg(monkeypatch, server, tmp_path)
