@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use openskydive_client_core::backend::{Capture, Frame, Input};
-use openskydive_client_core::plan::PlannedEvent;
+use openskydive_client_core::plan::{Held, PlannedEvent};
 use openskydive_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use openskydive_client_core::protocol::{DisplayInfo, Mode};
 use x11rb::connection::{Connection, RequestConnection};
@@ -588,6 +588,10 @@ impl Capture for X11Capture {
 /// the focused window. Refuses while the user holds a modifier.
 pub struct XTestInput {
     x: X11,
+    /// The XTest slave keyboard: the agent's own keys, never the user's.
+    xtest_keyboard: Option<u8>,
+    /// What the agent holds down now.
+    held: Held,
 }
 
 impl XTestInput {
@@ -596,19 +600,78 @@ impl XTestInput {
             .extension_information(x11rb::protocol::xtest::X11_EXTENSION_NAME)
             .map_err(e)?
             .ok_or("the X server lacks XTest")?;
-        Ok(XTestInput { x })
+        let xtest_keyboard = x
+            .conn
+            .xinput_xi_query_device(0u16)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| {
+                r.infos
+                    .into_iter()
+                    .find(|d| {
+                        d.type_ == xinput::DeviceType::SLAVE_KEYBOARD
+                            && monitor::is_xtest_device(&String::from_utf8_lossy(&d.name))
+                    })
+                    .and_then(|d| u8::try_from(d.deviceid).ok())
+            });
+        Ok(XTestInput {
+            x,
+            xtest_keyboard,
+            held: Held::default(),
+        })
     }
 
-    fn user_holds_modifier(&self) -> Result<bool, String> {
-        let keys = self.x.conn.query_keymap().map_err(e)?.reply().map_err(e)?.keys;
+    /// The keys the agent itself holds through XTest (none when unknown).
+    fn agent_keys(&self) -> [u8; 32] {
+        let Some(id) = self.xtest_keyboard else {
+            return [0; 32];
+        };
+        let reply = self
+            .x
+            .conn
+            .xinput_query_device_state(id)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        reply
+            .into_iter()
+            .flat_map(|r| r.classes)
+            .find_map(|class| match class.data {
+                xinput::InputStateData::Key(k) => Some(k.keys),
+                _ => None,
+            })
+            .unwrap_or([0; 32])
+    }
+
+    /// Modifiers the user holds on a real keyboard (the agent's own are left out).
+    fn user_modifiers(&self) -> Result<Vec<u32>, String> {
+        let core = self.x.conn.query_keymap().map_err(e)?.reply().map_err(e)?.keys;
+        let mut modifiers = Vec::new();
         for sym in keysyms::MODIFIERS {
-            for (code, _) in self.x.keycodes_for(sym)? {
-                if keys[(code / 8) as usize] & (1 << (code % 8)) != 0 {
-                    return Ok(true);
-                }
-            }
+            modifiers.extend(self.x.keycodes_for(sym)?.into_iter().map(|(code, _)| (sym, code)));
         }
-        Ok(false)
+        Ok(keysyms::user_held(&core, &self.agent_keys(), &modifiers))
+    }
+
+    /// Wait briefly for the user to let go of Shift, Ctrl, Alt or Super (a key
+    /// brushed, or a release still on its way), then refuse: drive input must
+    /// never combine with the user's modifiers.
+    fn wait_for_modifiers_released(&self) -> Result<(), String> {
+        let deadline = Instant::now() + std::time::Duration::from_millis(800);
+        loop {
+            let held = self.user_modifiers()?;
+            if held.is_empty() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                let names: Vec<&str> = held.iter().map(|s| keysyms::modifier_name(*s)).collect();
+                return Err(format!(
+                    "bad_command: the user holds a modifier key ({})",
+                    names.join(", ")
+                ));
+            }
+            self.x.conn.sync().map_err(e)?;
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<(), String> {
@@ -670,6 +733,34 @@ impl XTestInput {
         }
         Ok(())
     }
+
+    fn sync(&self) -> Result<(), String> {
+        self.x.conn.sync().map_err(e)
+    }
+
+    fn send(&self, op: Op) -> Result<(), String> {
+        match op {
+            Op::Motion { x, y } => self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16),
+            Op::Button { button, press } => {
+                let kind = if press {
+                    xproto::BUTTON_PRESS_EVENT
+                } else {
+                    xproto::BUTTON_RELEASE_EVENT
+                };
+                self.fake(kind, keysyms::x_button(button), 0, 0)
+            }
+            Op::Scroll { x_button, count } => (0..count).try_for_each(|_| {
+                self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
+                self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)
+            }),
+            Op::Key { keysym, press } => self.key(keysym, press),
+            Op::Sleep { ms } => {
+                self.x.conn.flush().map_err(e)?;
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Input for XTestInput {
@@ -686,37 +777,31 @@ impl Input for XTestInput {
         if mode != Mode::Drive {
             return input::ElementsOnly.post(events, mode, target);
         }
-        if self.user_holds_modifier()? {
-            return Err("bad_command: the user holds a modifier key".into());
+        self.wait_for_modifiers_released()?;
+        let mut held = std::mem::take(&mut self.held);
+        let sent = input::post_held(events, &mut held, &mut |op| self.send(op)).and_then(|()| self.sync());
+        self.held = held;
+        if let Err(err) = sent {
+            return Err(match self.release_all() {
+                Ok(_) => err,
+                Err(release) => format!("{err}; {release}"),
+            });
         }
-        for op in input::ops(events)? {
-            match op {
-                Op::Motion { x, y } => {
-                    self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16)?;
-                }
-                Op::Button { button, press } => {
-                    let kind = if press {
-                        xproto::BUTTON_PRESS_EVENT
-                    } else {
-                        xproto::BUTTON_RELEASE_EVENT
-                    };
-                    self.fake(kind, keysyms::x_button(button), 0, 0)?;
-                }
-                Op::Scroll { x_button, count } => {
-                    for _ in 0..count {
-                        self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
-                        self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)?;
-                    }
-                }
-                Op::Key { keysym, press } => self.key(keysym, press)?,
-                Op::Sleep { ms } => {
-                    self.x.conn.flush().map_err(e)?;
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
-                }
-            }
-        }
-        self.x.conn.sync().map_err(e)?;
         Ok("hid-events")
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.held.names()
+    }
+
+    fn release_all(&mut self) -> Result<Vec<String>, String> {
+        if self.held.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut held = std::mem::take(&mut self.held);
+        let names = input::release_held(&mut held, &mut |op| self.send(op))?;
+        self.sync()?;
+        Ok(names)
     }
 }
 

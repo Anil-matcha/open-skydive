@@ -29,6 +29,7 @@
 
 pub mod atspi;
 pub mod ax;
+pub mod confirm;
 pub mod display;
 pub mod input;
 pub mod keysyms;
@@ -53,8 +54,10 @@ use openskydive_client_core::fakes;
 use openskydive_client_core::privacy::TargetBinding;
 use openskydive_client_core::protocol::Mode;
 use openskydive_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
+use openskydive_client_core::safety::ConfirmPolicy;
 use openskydive_client_core::session::UserMonitor;
 
+use crate::display::DisplayServer;
 use crate::monitor::ChannelMonitor;
 
 pub const CLIENT_NAME: &str = "openskydive-linux/0.1";
@@ -65,8 +68,13 @@ pub fn disclosure(a: &Args) -> String {
         Some(name) => format!("only the windows of {name} (Private mode)"),
         None => "your full screen (display 1)".into(),
     };
+    let control = if a.mode == Mode::Drive {
+        " Drive mode moves your pointer and types on your keyboard; touching either pauses it."
+    } else {
+        ""
+    };
     format!(
-        "OpenSkydive is sharing {what} with the brain at {} until this run ends. \
+        "OpenSkydive is sharing {what} with the brain at {} until this run ends.{control} \
          Press Esc twice to stop everything (on Wayland: the stop shortcut you confirm).",
         a.brain
     )
@@ -92,16 +100,58 @@ pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<Ch
     }
 }
 
+/// Drive mode only where the user can take over: on Wayland a client sees no
+/// global input, so touching the mouse or keyboard would not pause the agent.
+/// Never with `--private`, which system-wide input would not respect.
+pub fn check_drive(a: &Args, server: DisplayServer) -> Result<(), String> {
+    match (a.mode, server) {
+        (Mode::Drive, _) if a.private.is_some() => Err(runner::DRIVE_PRIVATE_REFUSAL.into()),
+        (Mode::Drive, DisplayServer::Wayland) => Err(
+            "drive mode does not run on Wayland yet: touching the mouse or keyboard could not pause it there; use an X11 session"
+                .into(),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// `--stop-on-stdin-close`: reads `input` on a thread; its end becomes a stop
+/// (as Esc twice) in the user events. This is how the desktop window's Stop
+/// button ends a run, and what ends it if that window goes away: the session
+/// lets go of held keys and closes an open question, which a kill would not.
+pub fn stop_when_closed(mut input: impl std::io::Read + Send + 'static, mut events: UserMonitor) -> UserMonitor {
+    let (tx, closed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut input, &mut std::io::sink());
+        let _ = tx.send(());
+    });
+    let start = std::time::Instant::now();
+    Box::new(move || {
+        let mut out = events();
+        if closed.try_recv().is_ok() {
+            out.extend(monitor::stop_events(start.elapsed().as_secs_f64()));
+        }
+        out
+    })
+}
+
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args) -> Result<Vec<String>, String> {
+    check_drive(a, display::detect(&|k| std::env::var(k).ok()))?;
     let real = real_backends(a.mode, a.private.as_deref())?;
     let monitor = require_monitor(a.mode, real.monitor)?;
+    let user_events = match a.stop_on_stdin_close {
+        true => stop_when_closed(std::io::stdin(), user_monitor(monitor)),
+        false => user_monitor(monitor),
+    };
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: real.target.unwrap_or(FAKE_TARGET),
-        user_events: user_monitor(monitor),
+        user_events,
     };
-    runner::run_with(CLIENT_NAME, a, real.backends, hooks)
+    // `--confirm ask`: risky steps ask the user in a dialog, as on macOS.
+    let confirmer: Option<openskydive_client_core::session::Confirmer> =
+        (a.confirm == ConfirmPolicy::Ask).then(|| Box::new(confirm::ask_with_zenity) as _);
+    runner::run_with_confirmer(CLIENT_NAME, a, real.backends, hooks, None, confirmer)
 }
 
 /// The core's `UserMonitor`: the session polls it between brain messages and
@@ -162,7 +212,7 @@ mod linux {
     use openskydive_client_core::privacy::{AxNode, ProcessProbe};
     use openskydive_client_core::protocol::AxElement;
 
-    use crate::display::{self, DisplayServer};
+    use crate::display;
     use crate::proc::ProcProbe;
     use crate::target::{self, Candidate};
 
@@ -298,6 +348,19 @@ mod tests {
         assert!(disclosure(&full).contains("full screen") && disclosure(&full).contains("Esc twice"));
         let private = runner::parse_args(&["--private".to_string(), "gedit".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of gedit"));
+        assert!(!disclosure(&full).contains("Drive mode"));
+        // Built, not parsed: parse_args refuses drive on Windows, where this test also runs.
+        let drive = Args {
+            mode: Mode::Drive,
+            drive_consent: true,
+            ..full.clone()
+        };
+        assert!(disclosure(&drive).contains("moves your pointer and types"));
+        assert!(
+            require_monitor(Mode::Drive, None)
+                .unwrap_err()
+                .contains("stop the agent")
+        );
         assert_eq!(platform_of(CLIENT_NAME), Some("linux"));
         assert!(require_monitor(Mode::DryRun, None).is_ok());
         assert!(require_monitor(Mode::Guide, None).is_ok());
@@ -315,6 +378,36 @@ mod tests {
         assert!(poll().is_empty());
         #[cfg(not(target_os = "linux"))]
         assert!(real_backends(Mode::DryRun, None).err().unwrap().contains("Linux only"));
+    }
+
+    #[test]
+    fn drive_is_refused_on_wayland_and_with_private() {
+        let args = |mode, private: Option<&str>| Args {
+            mode,
+            private: private.map(Into::into),
+            ..runner::parse_args(&[]).unwrap()
+        };
+        assert!(check_drive(&args(Mode::Drive, None), DisplayServer::X11).is_ok());
+        let wayland = check_drive(&args(Mode::Drive, None), DisplayServer::Wayland);
+        assert!(wayland.unwrap_err().contains("Wayland"));
+        let private = check_drive(&args(Mode::Drive, Some("gedit")), DisplayServer::X11);
+        assert!(private.unwrap_err().contains("--private"));
+        assert!(check_drive(&args(Mode::Background, Some("gedit")), DisplayServer::Wayland).is_ok());
+    }
+
+    #[test]
+    fn closing_stdin_stops_the_run_once() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        let mut poll = stop_when_closed(reader, Box::new(Vec::new));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(poll().is_empty(), "an open stdin stops nothing");
+        drop(writer);
+        let mut events = Vec::new();
+        for _ in 0..100 {
+            events.extend(poll());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(events.len(), 2, "one stop, as Esc twice: {events:?}");
     }
 
     #[test]
