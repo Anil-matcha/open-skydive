@@ -175,6 +175,9 @@ the bundled brain, preview a task in Dry run or Guide, and run Background mode
 inside one selected app. Background mode refuses steps that need a user
 confirmation; use the macOS app for its interactive confirmation flow.
 
+In Guide on Linux with X11, circles, arrows and highlights are drawn above your
+windows. They take no clicks and fade after a few seconds.
+
 ## Repository layout
 
 | Path | What is there |
