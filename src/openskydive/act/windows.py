@@ -209,6 +209,90 @@ def packaged_apps() -> dict[str, str]:
     return {name: next(iter(values)) for name, values in ids.items() if len(values) == 1}
 
 
+_WINDOWS_APP_ALIASES = {
+    "whats app": "whatsapp",
+    "what's app": "whatsapp",
+    "whatsapp desktop": "whatsapp",
+    "browser": "google chrome",
+    "chrome": "google chrome",
+    "edge": "microsoft edge",
+    "vs code": "visual studio code",
+    "vscode": "visual studio code",
+    "ms word": "word",
+    "ms excel": "excel",
+    "ms powerpoint": "powerpoint",
+    "ms teams": "microsoft teams",
+    "teams": "microsoft teams",
+    "obs": "obs studio",
+    "telegram desktop": "telegram",
+    "acrobat": "adobe acrobat",
+}
+
+_CLOSEABLE_WINDOWS_APPS = {
+    "notepad": {"notepad.exe"},
+    "notepad.exe": {"notepad.exe"},
+    "notepad++": {"notepad++.exe"},
+    "calculator": {"calculator.exe", "calculatorapp.exe"},
+    "calc": {"calculator.exe", "calculatorapp.exe"},
+    "paint": {"mspaint.exe"},
+    "mspaint": {"mspaint.exe"},
+    "file explorer": {"explorer.exe"},
+    "explorer": {"explorer.exe"},
+    "camera": {"windowscamera.exe"},
+    "photos": {"microsoft.photos.exe", "photosapp.exe", "photos.exe"},
+    "snipping tool": {"snippingtool.exe"},
+    "windows terminal": {"windowsterminal.exe"},
+    "terminal": {"windowsterminal.exe"},
+    "google chrome": {"chrome.exe"},
+    "microsoft edge": {"msedge.exe"},
+    "firefox": {"firefox.exe"},
+    "brave": {"brave.exe"},
+    "opera": {"opera.exe"},
+    "visual studio code": {"code.exe"},
+    "cursor": {"cursor.exe"},
+    "word": {"winword.exe"},
+    "microsoft word": {"winword.exe"},
+    "excel": {"excel.exe"},
+    "microsoft excel": {"excel.exe"},
+    "powerpoint": {"powerpnt.exe"},
+    "microsoft powerpoint": {"powerpnt.exe"},
+    "outlook": {"outlook.exe", "olk.exe"},
+    "onenote": {"onenote.exe"},
+    "thunderbird": {"thunderbird.exe"},
+    "spotify": {"spotify.exe"},
+    "itunes": {"itunes.exe"},
+    "apple music": {"applemusic.exe"},
+    "whatsapp": {"whatsapp.exe", "whatsapp.root.exe"},
+    "discord": {"discord.exe"},
+    "slack": {"slack.exe"},
+    "telegram": {"telegram.exe"},
+    "signal": {"signal.exe"},
+    "skype": {"skype.exe"},
+    "zoom": {"zoom.exe"},
+    "microsoft teams": {"ms-teams.exe", "teams.exe"},
+    "vlc": {"vlc.exe"},
+    "vlc media player": {"vlc.exe"},
+    "obs studio": {"obs64.exe", "obs32.exe"},
+    "steam": {"steam.exe"},
+    "notion": {"notion.exe"},
+    "obsidian": {"obsidian.exe"},
+    "figma": {"figma.exe"},
+    "postman": {"postman.exe"},
+    "github desktop": {"githubdesktop.exe"},
+    "gimp": {"gimp-2.10.exe", "gimp-3.exe", "gimp.exe"},
+    "blender": {"blender.exe"},
+    "audacity": {"audacity.exe"},
+    "handbrake": {"handbrake.exe"},
+    "adobe acrobat": {"acrobat.exe", "acrord32.exe"},
+    "7-zip": {"7zfm.exe"},
+    "winrar": {"winrar.exe"},
+    "bitwarden": {"bitwarden.exe"},
+    "1password": {"1password.exe"},
+    "anydesk": {"anydesk.exe"},
+    "teamviewer": {"teamviewer.exe"},
+}
+
+
 def open_windows_app(name: str) -> None:
     """Launch an app by exact Start-menu shortcut or executable name."""
     app_name = name.strip()
@@ -224,17 +308,7 @@ def open_windows_app(name: str) -> None:
         "file explorer": "explorer.exe",
         "explorer": "explorer.exe",
     }
-    canonical = app_name.casefold()
-    canonical = {
-        "whats app": "whatsapp",
-        "what's app": "whatsapp",
-        "whatsapp desktop": "whatsapp",
-        "browser": "google chrome",
-        "chrome": "google chrome",
-        "edge": "microsoft edge",
-        "vs code": "visual studio code",
-        "vscode": "visual studio code",
-    }.get(canonical, canonical)
+    canonical = _WINDOWS_APP_ALIASES.get(app_name.casefold(), app_name.casefold())
     exe = apps.get(canonical)
     if canonical == "whatsapp":
         # AppsFolder activation can leave the Store app hidden in the
@@ -283,33 +357,10 @@ def open_windows_app(name: str) -> None:
 def close_windows_app(name: str) -> None:
     """Ask one visible matching app window to close, preserving normal save prompts."""
     app_name = name.strip()
-    if not app_name or len(app_name) > 100 or any(ch in app_name for ch in "\\/:"):
+    if not app_name or len(app_name) > 100 or any(ch in app_name for ch in '\\/:"<>|?*'):
         raise ValueError("close expects an app name, not a path or command")
-    aliases = {
-        "notepad": {"notepad.exe"},
-        "notepad.exe": {"notepad.exe"},
-        "calculator": {"calculator.exe", "calculatorapp.exe"},
-        "calc": {"calculator.exe", "calculatorapp.exe"},
-        "paint": {"mspaint.exe"},
-        "mspaint": {"mspaint.exe"},
-        "file explorer": {"explorer.exe"},
-        "explorer": {"explorer.exe"},
-        "chrome": {"chrome.exe"},
-        "google chrome": {"chrome.exe"},
-        "microsoft edge": {"msedge.exe"},
-        "edge": {"msedge.exe"},
-        "firefox": {"firefox.exe"},
-        "visual studio code": {"code.exe"},
-        "vscode": {"code.exe"},
-        "word": {"winword.exe"},
-        "microsoft word": {"winword.exe"},
-        "excel": {"excel.exe"},
-        "powerpoint": {"powerpnt.exe"},
-        "spotify": {"spotify.exe"},
-        "whatsapp": {"whatsapp.exe", "whatsapp.root.exe"},
-        "whats app": {"whatsapp.exe", "whatsapp.root.exe"},
-    }
-    expected = aliases.get(app_name.casefold(), set())
+    canonical = _WINDOWS_APP_ALIASES.get(app_name.casefold(), app_name.casefold())
+    expected = _CLOSEABLE_WINDOWS_APPS.get(canonical, set())
     if not expected:
         raise ValueError(f"close does not support {app_name!r}")
     user32 = ctypes.WinDLL("user32", use_last_error=True)

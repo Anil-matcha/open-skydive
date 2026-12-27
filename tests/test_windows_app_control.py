@@ -35,6 +35,31 @@ def test_close_only_matching_process(desktop):
     assert desktop.CloseHandle.call_count == 2
 
 
+@pytest.mark.parametrize(
+    "label,exe",
+    [
+        ("VS Code", "Code.exe"),
+        ("WhatsApp Desktop", "WhatsApp.Root.exe"),
+        ("Camera", "WindowsCamera.exe"),
+        ("Discord", "Discord.exe"),
+        ("Telegram Desktop", "Telegram.exe"),
+        ("VLC media player", "vlc.exe"),
+        ("Brave", "brave.exe"),
+        ("Windows Terminal", "WindowsTerminal.exe"),
+    ],
+)
+def test_close_supports_common_installed_apps_and_shared_aliases(desktop, label, exe):
+    desktop.QueryFullProcessImageNameW.side_effect = lambda h, f, buf, s: setattr(buf, "value", exe) or True
+    windows.close_windows_app(label)
+    desktop.PostMessageW.assert_called_once_with(10, 0x0010, 0, 0)
+
+
+def test_close_rejects_invalid_and_unknown_app_names():
+    for bad in ("explorer-but-not-really", "foo*bar", "foo?bar", r"C:\Windows\notepad.exe"):
+        with pytest.raises(ValueError):
+            windows.close_windows_app(bad)
+
+
 def test_editor_checks_focus_and_verifies_write(desktop):
     def get_info(thread, info):
         info._obj.active = 10
