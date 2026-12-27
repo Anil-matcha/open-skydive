@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn main() {
     let options = eframe::NativeOptions {
@@ -71,8 +71,9 @@ impl RunMode {
 
     /// The modes this OS's client runs. Drive needs the Linux client's
     /// XTest or RemoteDesktop input and its stop monitor.
-    fn available() -> &'static [RunMode] {
-        if cfg!(target_os = "linux") {
+    /// Not on Wayland, where the user could not take over from the agent.
+    fn available(wayland: bool) -> &'static [RunMode] {
+        if cfg!(target_os = "linux") && !wayland {
             &[Self::DryRun, Self::Background, Self::Guide, Self::Drive]
         } else {
             &[Self::DryRun, Self::Background, Self::Guide]
@@ -80,15 +81,41 @@ impl RunMode {
     }
 }
 
+/// The same rule as the Linux client's `display::detect`.
+fn on_wayland() -> bool {
+    let set = |k: &str| std::env::var(k).unwrap_or_default();
+    set("XDG_SESSION_TYPE").eq_ignore_ascii_case("wayland") || !set("WAYLAND_DISPLAY").is_empty()
+}
+
+/// How long a client may take to let go of held keys and close its dialog.
+const STOP_GRACE: Duration = Duration::from_secs(3);
+
+/// End a run: closing stdin asks the Linux client to stop as on Esc twice.
+/// Killed only if it does not (or on Windows, whose client posts no held keys).
+fn stop_client(child: &mut Child) {
+    if child.stdin.take().is_some() {
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Extra client arguments for a run the user started from this window: the
-/// drive consent they just gave, and on Linux, risky steps asked in a dialog.
+/// drive consent they just gave, and on Linux, risky steps asked in a dialog
+/// and a stop when this window closes the client's stdin.
 fn consent_args(mode: RunMode) -> Vec<&'static str> {
     let mut args = Vec::new();
     if mode == RunMode::Drive {
         args.push("--yes-drive");
     }
     if cfg!(target_os = "linux") {
-        args.extend(["--confirm", "ask"]);
+        args.extend(["--confirm", "ask", "--stop-on-stdin-close"]);
     }
     args
 }
@@ -177,7 +204,7 @@ impl DesktopApp {
             return;
         };
         let mode = self.mode;
-        let target = self.target_app.trim().to_string();
+        let target = self.target().to_string();
         let brain_url = self.brain_url.trim().to_string();
         let tx = self.events_tx.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -203,6 +230,8 @@ impl DesktopApp {
             if !target.is_empty() {
                 command.arg("--private").arg(target);
             }
+            #[cfg(target_os = "linux")]
+            command.stdin(Stdio::piped());
             #[cfg(target_os = "windows")]
             command.creation_flags(0x08000000);
 
@@ -223,8 +252,7 @@ impl DesktopApp {
 
             loop {
                 if cancel.load(Ordering::Relaxed) {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop_client(&mut child);
                     let _ = tx.send("Task stopped.".into());
                     break;
                 }
@@ -242,6 +270,15 @@ impl DesktopApp {
             }
             let _ = tx.send("__RUN_FINISHED__".into());
         });
+    }
+
+    /// The app this run is limited to; empty for the full screen. Drive mode
+    /// uses the whole desktop, so a name typed for another mode is ignored.
+    fn target(&self) -> &str {
+        match self.mode {
+            RunMode::Drive => "",
+            _ => self.target_app.trim(),
+        }
     }
 
     fn stop_task(&mut self) {
@@ -326,7 +363,7 @@ impl eframe::App for DesktopApp {
                 egui::ComboBox::from_id_salt("run-mode")
                     .selected_text(self.mode.label())
                     .show_ui(ui, |ui| {
-                        for mode in RunMode::available() {
+                        for mode in RunMode::available(on_wayland()) {
                             ui.selectable_value(&mut self.mode, *mode, mode.label());
                         }
                     });
@@ -339,6 +376,8 @@ impl eframe::App for DesktopApp {
                         .desired_width(300.0));
                 });
                 ui.label("Background mode shares and operates only this app's windows.");
+            } else if self.mode == RunMode::Drive {
+                ui.label("Drive mode shares the full screen and is not limited to one app.");
             } else {
                 ui.label("Optional app name limits capture to that app's windows.");
                 ui.horizontal(|ui| {
@@ -365,12 +404,12 @@ impl eframe::App for DesktopApp {
             if self.confirm_share {
                 let response = egui::Modal::new(egui::Id::new("share-confirmation")).show(ctx, |ui| {
                     ui.heading("Confirm screen sharing");
-                    let scope = if self.target_app.trim().is_empty() {
+                    let scope = if self.target().is_empty() {
                         "the full screen"
                     } else {
                         "the selected app's windows"
                     };
-                    let accessibility = if self.target_app.trim().is_empty() {
+                    let accessibility = if self.target().is_empty() {
                         "No app accessibility tree is requested."
                     } else {
                         "Accessibility text from that app may also be sent."
@@ -545,6 +584,25 @@ fn bundled_brain_command() -> Option<(PathBuf, Vec<String>)> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_lets_the_client_clean_up_and_kills_only_one_that_hangs() {
+        let spawn = |script: &str| {
+            Command::new("sh")
+                .args(["-c", script])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        // Ends by itself once stdin closes, as the Linux client does.
+        let mut polite = spawn("cat >/dev/null; exit 7");
+        stop_client(&mut polite);
+        assert_eq!(polite.try_wait().unwrap().unwrap().code(), Some(7));
+        let mut stuck = spawn("exec sleep 60");
+        stop_client(&mut stuck);
+        assert_eq!(stuck.try_wait().unwrap().unwrap().code(), None, "killed");
+    }
+
     #[test]
     fn drive_consent_is_passed_only_for_a_drive_run() {
         assert!(consent_args(RunMode::Drive).contains(&"--yes-drive"));
@@ -552,8 +610,12 @@ mod tests {
             assert!(!consent_args(mode).contains(&"--yes-drive"));
         }
         assert_eq!(
-            RunMode::available().contains(&RunMode::Drive),
+            RunMode::available(false).contains(&RunMode::Drive),
             cfg!(target_os = "linux")
+        );
+        assert!(
+            !RunMode::available(true).contains(&RunMode::Drive),
+            "no takeover on Wayland"
         );
         assert_eq!(consent_args(RunMode::Guide).contains(&"ask"), cfg!(target_os = "linux"));
     }

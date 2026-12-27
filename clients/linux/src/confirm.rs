@@ -31,7 +31,9 @@ pub fn timeout_s(countdown_s: f64) -> u64 {
 }
 
 /// The zenity arguments for one request. `--no-markup`: the summary is the
-/// brain's text and is shown as is.
+/// brain's text and is shown as is. `--default-cancel`: Deny has the focus, so
+/// Enter from a user who was typing never approves. No icon option: zenity 3
+/// and 4 name it differently, and an unknown option makes zenity exit.
 pub fn zenity_args(r: &ConfirmRequest) -> Vec<String> {
     let text = format!(
         "OpenSkydive wants to:\n\n{}\n\nAllow this step? It is denied in {} seconds if you do not answer.",
@@ -47,10 +49,9 @@ pub fn zenity_args(r: &ConfirmRequest) -> Vec<String> {
         "--cancel-label",
         "Deny",
         "--no-markup",
+        "--default-cancel",
         "--width",
         "460",
-        "--icon",
-        "dialog-warning",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -125,6 +126,13 @@ mod tests {
         for denied in [Some(1), Some(5), Some(-1), None] {
             assert!(!approved(denied), "{denied:?}");
         }
+    }
+
+    #[test]
+    fn deny_has_the_focus_and_every_option_exists_in_zenity_3_and_4() {
+        let args = zenity_args(&request("delete the file", 60.0));
+        assert!(args.contains(&"--default-cancel".to_string()));
+        assert!(!args.iter().any(|a| a.starts_with("--icon")), "{args:?}");
     }
 
     #[test]

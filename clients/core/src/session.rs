@@ -55,7 +55,8 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 pub struct Question {
     /// true approves; a dropped sender denies.
     pub answer: Receiver<bool>,
-    /// Close the question unanswered (Esc twice, or the brain stopped waiting).
+    /// Close the question. Always called once the wait is over, answered or
+    /// not (Esc twice, the brain stopped waiting, a lost connection).
     pub close: Box<dyn FnOnce()>,
 }
 
@@ -492,35 +493,38 @@ impl<T: Transport> Client<T> {
     /// handled after), and drain the user's input with no batch in flight, so
     /// clicks on the dialog are not a takeover and Esc twice still stops
     /// everything. Denied when stopped or after `countdown_s`.
+    /// The question is closed on every way out, errors included.
     fn wait_for_answer(&mut self, question: Question, countdown_s: f64) -> Result<bool, String> {
+        let answer = self.poll_answer(&question.answer, countdown_s);
+        (question.close)();
+        let answer = answer?;
+        self.poll_user()?;
+        Ok(answer && !self.stopped)
+    }
+
+    fn poll_answer(&mut self, answer: &Receiver<bool>, countdown_s: f64) -> Result<bool, String> {
         let limit = if countdown_s.is_finite() {
             countdown_s.clamp(1.0, 300.0)
         } else {
             60.0
         };
         let deadline = Instant::now() + Duration::from_secs_f64(limit);
-        let answer = loop {
+        loop {
             self.poll_user()?;
             if self.stopped || Instant::now() >= deadline {
-                (question.close)();
-                break false;
+                return Ok(false);
             }
-            match question.answer.try_recv() {
-                Ok(yes) => break yes,
-                Err(TryRecvError::Disconnected) => break false,
+            match answer.try_recv() {
+                Ok(yes) => return Ok(yes),
+                Err(TryRecvError::Disconnected) => return Ok(false),
                 Err(TryRecvError::Empty) => {}
             }
             match self.t.recv(Duration::from_millis(50))? {
                 Some(Incoming::Text(t)) => self.backlog.push_back(t),
-                Some(Incoming::Closed) => {
-                    (question.close)();
-                    return Err("brain closed the session".into());
-                }
+                Some(Incoming::Closed) => return Err("brain closed the session".into()),
                 None | Some(Incoming::Binary(_)) => {}
             }
-        };
-        self.poll_user()?;
-        Ok(answer && !self.stopped)
+        }
     }
 
     /// Feed everything the user did since the last poll to the session.

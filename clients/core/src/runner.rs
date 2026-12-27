@@ -3,7 +3,7 @@
 //! ```text
 //! openskydive-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
 //!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
-//!                  [--yes-drive] [--confirm ask|deny]
+//!                  [--yes-drive] [--confirm ask|deny] [--stop-on-stdin-close]
 //! ```
 //!
 //! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
@@ -36,6 +36,9 @@ pub struct Args {
     pub drive_consent: bool,
     /// `--confirm ask|deny`: what to answer the brain's confirmations.
     pub confirm: ConfirmPolicy,
+    /// `--stop-on-stdin-close` (Linux client): stop as on Esc twice when stdin
+    /// closes, so a parent process can end the run without killing it.
+    pub stop_on_stdin_close: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -48,6 +51,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         seconds: 30,
         drive_consent: false,
         confirm: ConfirmPolicy::Deny,
+        stop_on_stdin_close: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -60,6 +64,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes-drive" => a.drive_consent = true,
+            "--stop-on-stdin-close" => a.stop_on_stdin_close = true,
             "--confirm" => {
                 a.confirm = match value()?.as_str() {
                     "ask" => ConfirmPolicy::Ask,
@@ -89,10 +94,20 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.mode == Mode::Drive && !a.drive_consent {
         return Err("drive mode moves your pointer and types: pass --yes-drive to allow it for this run".into());
     }
+    if a.mode == Mode::Drive && a.private.is_some() {
+        return Err(DRIVE_PRIVATE_REFUSAL.into());
+    }
+    if a.stop_on_stdin_close && cfg!(target_os = "windows") {
+        return Err("--stop-on-stdin-close is not implemented on Windows".into());
+    }
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes-drive] [--confirm ask|deny]";
+/// Drive input is not limited to one app, so it never runs as Private mode.
+pub const DRIVE_PRIVATE_REFUSAL: &str =
+    "drive mode uses the whole desktop and cannot be limited to one app: leave out --private, or use background mode";
+
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--yes-drive] [--confirm ask|deny] [--stop-on-stdin-close]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {

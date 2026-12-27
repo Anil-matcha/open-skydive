@@ -232,6 +232,27 @@ fn esc_twice_while_the_question_is_open_denies_stops_and_closes_it() {
 }
 
 #[test]
+fn a_lost_brain_closes_the_open_question() {
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    c.cfg.confirm = ConfirmPolicy::Ask;
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let was_closed = closed.clone();
+    let (_keep_open, rx) = std::sync::mpsc::channel::<bool>();
+    let mut answer = Some(rx);
+    c.set_confirmer(Box::new(move |_| {
+        let closed = closed.clone();
+        Question {
+            answer: answer.take().unwrap(),
+            close: Box::new(move || closed.set(true)),
+        }
+    }));
+    brain.say("confirm.request", confirm_request("k5"));
+    drop(brain);
+    assert!(c.pump(T).is_err());
+    assert!(was_closed.get(), "no dialog is left behind");
+}
+
+#[test]
 fn the_session_keeps_reading_the_brain_while_the_user_decides() {
     let (mut c, mut brain, _) = session(Mode::DryRun, false);
     c.cfg.confirm = ConfirmPolicy::Ask;

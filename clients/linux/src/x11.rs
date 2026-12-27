@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use openskydive_client_core::backend::{Capture, Frame, Input};
-use openskydive_client_core::plan::PlannedEvent;
+use openskydive_client_core::plan::{Held, PlannedEvent};
 use openskydive_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use openskydive_client_core::protocol::{DisplayInfo, Mode};
 use x11rb::connection::{Connection, RequestConnection};
@@ -590,6 +590,8 @@ pub struct XTestInput {
     x: X11,
     /// The XTest slave keyboard: the agent's own keys, never the user's.
     xtest_keyboard: Option<u8>,
+    /// What the agent holds down now.
+    held: Held,
 }
 
 impl XTestInput {
@@ -612,7 +614,11 @@ impl XTestInput {
                     })
                     .and_then(|d| u8::try_from(d.deviceid).ok())
             });
-        Ok(XTestInput { x, xtest_keyboard })
+        Ok(XTestInput {
+            x,
+            xtest_keyboard,
+            held: Held::default(),
+        })
     }
 
     /// The keys the agent itself holds through XTest (none when unknown).
@@ -727,6 +733,34 @@ impl XTestInput {
         }
         Ok(())
     }
+
+    fn sync(&self) -> Result<(), String> {
+        self.x.conn.sync().map_err(e)
+    }
+
+    fn send(&self, op: Op) -> Result<(), String> {
+        match op {
+            Op::Motion { x, y } => self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16),
+            Op::Button { button, press } => {
+                let kind = if press {
+                    xproto::BUTTON_PRESS_EVENT
+                } else {
+                    xproto::BUTTON_RELEASE_EVENT
+                };
+                self.fake(kind, keysyms::x_button(button), 0, 0)
+            }
+            Op::Scroll { x_button, count } => (0..count).try_for_each(|_| {
+                self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
+                self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)
+            }),
+            Op::Key { keysym, press } => self.key(keysym, press),
+            Op::Sleep { ms } => {
+                self.x.conn.flush().map_err(e)?;
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Input for XTestInput {
@@ -744,34 +778,30 @@ impl Input for XTestInput {
             return input::ElementsOnly.post(events, mode, target);
         }
         self.wait_for_modifiers_released()?;
-        for op in input::ops(events)? {
-            match op {
-                Op::Motion { x, y } => {
-                    self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16)?;
-                }
-                Op::Button { button, press } => {
-                    let kind = if press {
-                        xproto::BUTTON_PRESS_EVENT
-                    } else {
-                        xproto::BUTTON_RELEASE_EVENT
-                    };
-                    self.fake(kind, keysyms::x_button(button), 0, 0)?;
-                }
-                Op::Scroll { x_button, count } => {
-                    for _ in 0..count {
-                        self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
-                        self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)?;
-                    }
-                }
-                Op::Key { keysym, press } => self.key(keysym, press)?,
-                Op::Sleep { ms } => {
-                    self.x.conn.flush().map_err(e)?;
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
-                }
-            }
+        let mut held = std::mem::take(&mut self.held);
+        let sent = input::post_held(events, &mut held, &mut |op| self.send(op)).and_then(|()| self.sync());
+        self.held = held;
+        if let Err(err) = sent {
+            return Err(match self.release_all() {
+                Ok(_) => err,
+                Err(release) => format!("{err}; {release}"),
+            });
         }
-        self.x.conn.sync().map_err(e)?;
         Ok("hid-events")
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.held.names()
+    }
+
+    fn release_all(&mut self) -> Result<Vec<String>, String> {
+        if self.held.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut held = std::mem::take(&mut self.held);
+        let names = input::release_held(&mut held, &mut |op| self.send(op))?;
+        self.sync()?;
+        Ok(names)
     }
 }
 

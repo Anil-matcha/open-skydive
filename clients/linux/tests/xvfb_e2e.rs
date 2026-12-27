@@ -15,6 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use openskydive_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use openskydive_client_core::lines::Button;
 use openskydive_client_core::plan::PlannedEvent;
 use openskydive_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
 use openskydive_client_core::protocol::Mode;
@@ -26,6 +27,8 @@ use openskydive_linux::monitor::ChannelMonitor;
 use openskydive_linux::proc::ProcProbe;
 use openskydive_linux::x11::{X11, X11Capture, XTestInput, start_monitor};
 use serde_json::Value;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::ConnectionExt as _;
 
 fn enabled() -> bool {
     if std::env::var("OPENSKYDIVE_LINUX_E2E").as_deref() == Ok("1") {
@@ -191,6 +194,29 @@ fn xvfb_end_to_end() {
         "XTest input is tagged as the agent's: {seen:?}"
     );
 
+    // 6b. What the agent holds is known, is not mistaken for the user's, and is
+    //     let go of: the X server itself has no key or button down afterwards.
+    let (observer, screen) = x11rb::connect(None).unwrap();
+    let root = observer.setup().roots[screen].root;
+    let anything_down = || {
+        let keys = observer.query_keymap().unwrap().reply().unwrap().keys;
+        let mask = observer.query_pointer(root).unwrap().reply().unwrap().mask;
+        keys.iter().any(|b| *b != 0) || u16::from(mask) & 0x1f00 != 0
+    };
+    assert!(!anything_down());
+    let hold = [
+        PlannedEvent::KeyDown { key: "shift".into() },
+        PlannedEvent::MouseDown { button: Button::Left },
+    ];
+    xtest.post(&hold, Mode::Drive, None).unwrap();
+    assert!(anything_down());
+    assert_eq!(xtest.held(), ["shift", "mouse_left"]);
+    let moved = [PlannedEvent::MouseMove { x: 1200.0, y: 700.0 }];
+    xtest.post(&moved, Mode::Drive, None).unwrap();
+    assert_eq!(xtest.release_all().unwrap(), ["shift", "mouse_left"]);
+    assert!(!anything_down(), "everything the agent held is up");
+    assert!(xtest.held().is_empty());
+
     // 7. The whole client against the real brain (fake model), Private mode.
     if let Ok(python) = std::env::var("OPENSKYDIVE_PYTHON") {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
@@ -224,6 +250,7 @@ fn xvfb_end_to_end() {
             seconds: 20,
             drive_consent: false,
             confirm: openskydive_client_core::safety::ConfirmPolicy::Deny,
+            stop_on_stdin_close: false,
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
         let monitor = openskydive_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
