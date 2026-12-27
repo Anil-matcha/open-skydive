@@ -345,7 +345,8 @@ def _read_progress(capsys, terminal=None):
     assert output.endswith("\n")
     lines = output.splitlines()
     if terminal is not None:
-        assert lines.pop() == terminal
+        last = lines.pop()
+        assert last == terminal
     assert all(line.startswith("progress ") for line in lines)
     return [float(line.removeprefix("progress ")) for line in lines]
 
