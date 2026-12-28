@@ -38,7 +38,7 @@ class EnergyVAD:
     _silent_samples: int = 0
     _active: bool = False
     _buf: bytearray = field(default_factory=bytearray)
-    _pre: list[bytes] = field(default_factory=list)
+    _pre: bytearray = field(default_factory=bytearray)
     _total_samples: int = 0
 
     @property
@@ -59,12 +59,18 @@ class EnergyVAD:
             self.noise_db = 0.95 * self.noise_db + 0.05 * db
         out: list[VADEvent] = []
         if not self._active:
-            self._pre = (self._pre + [pcm])[-10:]
             self._voiced_samples = self._voiced_samples + samples if voiced else 0
+            # Ten 30 ms chunks used to provide pre-roll, but smaller chunks
+            # could lose the speech onset. Keep 300 ms or the entire voiced
+            # prefix when a longer start threshold (or chunk) requires it.
+            keep_bytes = 2 * max(self.rate * 300 // 1000, self._voiced_samples)
+            self._pre.extend(pcm)
+            if len(self._pre) > keep_bytes:
+                del self._pre[: len(self._pre) - keep_bytes]
             if self._voiced_samples * 1000 >= self.start_ms * self.rate:
                 self._active = True
                 self._silent_samples = 0
-                self._buf = bytearray(b"".join(self._pre))
+                self._buf, self._pre = self._pre, bytearray()
                 out.append(VADEvent("start", t=self._t))
             return out
         self._buf.extend(pcm)
@@ -78,12 +84,14 @@ class EnergyVAD:
             self._active = False
             self._voiced_samples = 0
             self._buf = bytearray()
-            self._pre = []
+            self._pre.clear()
         return out
 
     def flush(self) -> list[VADEvent]:
-        if self._active and self._buf:
-            self._active = False
-            pcm, self._buf = bytes(self._buf), bytearray()
-            return [VADEvent("end", pcm, self._t)]
-        return []
+        out = [VADEvent("end", bytes(self._buf), self._t)] if self._active and self._buf else []
+        self._active = False
+        self._voiced_samples = 0
+        self._silent_samples = 0
+        self._buf.clear()
+        self._pre.clear()
+        return out
