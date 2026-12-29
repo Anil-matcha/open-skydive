@@ -40,6 +40,7 @@ import Testing
         #expect(LiveProviders.forApp(nil) == LiveProviders.appDefault)
         #expect(LiveProviders.forApp("openai-realtime:gpt-realtime-2.1") == "openai-realtime:gpt-realtime-2.1")
         #expect(LiveProviders.forApp("gemini-live:gemini-4-live") == "gemini-live:gemini-4-live")
+        #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
     }
 
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {

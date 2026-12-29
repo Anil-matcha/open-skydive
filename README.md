@@ -130,6 +130,10 @@ Available models are `parakeet:v3`, `canary:180m-flash`, `whisper:small` and `wh
 
 The on-device runtime requires Python 3.12 or 3.13. A source install needs the `local-stt` extra; the macOS DMG includes it. A source install can add it with `pip install -e ".[local-stt]"`. Cloud speech remains selected until you choose an installed local model in Settings.
 
+### Full-duplex Live mode with Gemini Live Duplex 1
+
+Set `OPENSKYDIVE_LIVE_PROVIDER=gemini-duplex:gemini-live-duplex-1` (reusing `GEMINI_API_KEY`) to use Google's `v1beta` Live Interactions API for full-duplex overlapping voice and 1 FPS screen co-working, with optional `OPENSKYDIVE_LIVE_THINKING_LEVEL=low|medium|high` (default `low`). Keep `gemini-live:` when you prefer turn-based multi-step desktop tool determinism.
+
 ### Share a background preview during Live on macOS
 
 In a whole-screen Live session, use **Add a background window…** in the

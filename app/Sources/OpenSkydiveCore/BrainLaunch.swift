@@ -71,7 +71,7 @@ public enum BrainLaunch {
     /// The key required by the configured Live backend, if it has one.
     public static func liveKeyAccount(_ liveProvider: String) -> String? {
         let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
-        return ["gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY",
+        return ["gemini-live": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY",
                 "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
                 "openai": "OPENAI_API_KEY"][liveVendor]
     }
@@ -95,7 +95,7 @@ public enum BrainLaunch {
         switch vendor {
         case "openrouter": return "OPENROUTER_API_KEY"
         case "openai", "openai-decisions", "decisions": return "OPENAI_API_KEY"
-        case "gemini", "gemini-decision", "gemini-live", "gemini-computer-use": return "GEMINI_API_KEY"
+        case "gemini", "gemini-decision", "gemini-live", "gemini-duplex", "gemini-computer-use": return "GEMINI_API_KEY"
         case "jev", "typesafe": return "TYPESAFE_API_KEY"
         default: return nil
         }
