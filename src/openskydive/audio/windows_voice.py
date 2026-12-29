@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections import deque
 from contextlib import aclosing
 
 from ..act.windows import focused_notepad, notepad_editors, packaged_apps, write_blank_notepad
@@ -175,6 +176,8 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
     else:
         stt = make_stt(cfg.stt, cfg)
     continuous = args.voice_loop
+    queue = getattr(args, "voice_queue", False)
+    pending: deque[tuple[float, str]] = deque()
     current = None
     complete = asyncio.Event()
     status = 1
@@ -237,6 +240,8 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
                 result = await voice_plan(text)
                 out(f"Result: {result.status} {result.error or result.summary or ''}")
                 status = 0 if result.status in {"done", "asked"} else 1
+                if result.status == "asked":
+                    pending.clear()
             else:
                 status = 0 if await run_local(plan, brain, text, out) else 1
             out(f"Action time: {time.monotonic() - started:.2f}s")
@@ -248,6 +253,28 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
             if not continuous:
                 complete.set()
 
+    async def run_requests(text: str) -> None:
+        nonlocal active_text, brain
+        while True:
+            try:
+                await run(text)
+            except asyncio.CancelledError:
+                pending.clear()
+                raise
+            if not pending or complete.is_set() or brain.killswitch.stopped:
+                return
+            if brain.interrupted.is_set() or status != 0:
+                pending.clear()
+                out("Cleared pending voice requests after interruption or failure.")
+                return
+            queued_at, text = pending.popleft()
+            if time.monotonic() - queued_at > 120:
+                pending.clear()
+                out("Voice queue expired. Please repeat your request.")
+                return
+            brain = new_brain()
+            active_text = text
+
     def finished(worker):
         if brain.killswitch.stopped or not continuous or current is not worker:
             return
@@ -256,6 +283,15 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
     async def on_final(text):
         nonlocal current, brain, active_text
         out(f"Heard ({getattr(stt, 'last_ms', 0):.0f} ms): {text}")
+        # VoicePipeline has already judged the original transcript. Require a
+        # spoken wake phrase as well: local heuristics accept some ambient speech.
+        if queue:
+            wake = re.fullmatch(r"(?:openskydive|اوپن اسکائی ڈائیو)[\s,،:]+(.+)", text, re.I)
+            if wake and wake[1].strip():
+                text = wake[1].strip()
+            elif not is_stop(text) and text.casefold().rstrip(".!?") != "stop listening":
+                out("Say OpenSkydive before each queued request.")
+                return
         phrase = text.casefold().rstrip(".!?")
         if phrase == "stop listening" or (is_stop(text) and phrase not in {"cancel", "cancel that", "cancel it"}):
             brain.killswitch.trigger("voice stop")
@@ -263,7 +299,16 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
             return
         if complete.is_set() or brain.killswitch.stopped:
             return
+        if queue and is_stop(text):
+            pending.clear()
         if current and not current.done():
+            if queue and not is_stop(text):
+                if len(pending) >= 6:
+                    out("Voice queue full. Please repeat later.")
+                else:
+                    pending.append((time.monotonic(), text))
+                    out(f"Queued voice request ({len(pending)} waiting).")
+                return
             if not continuous or text.casefold() == active_text.casefold():
                 out("That command is already running.")
                 return
@@ -276,7 +321,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         if current:
             brain = new_brain()
         active_text = text
-        current = asyncio.create_task(run(text))
+        current = asyncio.create_task(run_requests(text))
         current.add_done_callback(finished)
 
     def on_error(reason):
@@ -293,7 +338,7 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         hangover_ms=810,
         keep_history=False,
         decode_after_ms=210 if args.voice_model else None,
-        prepare_final=SpeechFragments(out),
+        prepare_final=None if queue else SpeechFragments(out),
         on_final=on_final,
         on_error=on_error,
     )
@@ -309,7 +354,11 @@ async def listen(args, cfg, brain, new_brain, voice_plan, out):
         async with aclosing(source):
             await pipe.run(source)
         if current:
-            await current
+            try:
+                await current
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
         complete.set()
 
     async def prepare_planner():

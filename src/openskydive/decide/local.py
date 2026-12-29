@@ -73,6 +73,8 @@ def risky(text: str) -> bool:
 
 
 def imperative(text: str) -> bool:
+    if re.match(r"^اوپن اسکائی ڈائیو[\s,،:]", text):
+        return True
     return bool(IMPERATIVE.search(text) or IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
 
 

@@ -149,6 +149,31 @@ to keep Live going without the extra view. Sharing also ends on lock, loss
 of the window or fresh frames, disconnect, or when Live stops. Pick the
 window again to resume. Stopping cannot recall images already delivered.
 
+### Cloudflare transcription and queued Windows requests
+
+The optional `--stt cloudflare:whisper-large-v3-turbo` adapter sends speech clips to
+[Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/)
+for transcription. Audio may include nearby conversations and leaves the machine before
+the assistant can judge who is being addressed. Provider usage charges may apply.
+Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` through your environment.
+Use `--stt-language ur` for Urdu or omit the language for automatic detection.
+No new SDK is needed.
+
+With microphone support installed and a planner configured, the following command enables
+**real desktop actions** after the normal live confirmation on Windows.
+
+```powershell
+openskydive run --voice --live --voice-loop --voice-queue --stt cloudflare:whisper-large-v3-turbo --stt-language ur
+```
+
+The queue works independently of the transcription provider. Start each request with
+“OpenSkydive” or “اوپن اسکائی ڈائیو”. For example, say “OpenSkydive, open Calculator”.
+The normal address check runs on the original speech. Up to six follow-ups wait in order
+while a task runs. Each starts with fresh task state. The queue clears on interruption,
+failure, a clarification request or a wait over two minutes. Say “cancel” to cancel work
+or “stop listening” to exit. Press Esc twice for an immediate emergency stop without
+waiting for transcription. Without `--voice-queue`, new requests still replace active work.
+
 ## How it works
 
 1. A change-gated, downscaled stream of screenshots and your request go to the planner model.

@@ -1,6 +1,7 @@
 """Pluggable speech-to-text. Specs:
 
   openai:<model>          OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
+  cloudflare:whisper-large-v3-turbo  Cloudflare Workers AI (account ID and API token)
   groq:<model>            any OpenAI-compatible transcription endpoint via base_urls
   gemini:<model>          Google Gemini generateContent with inline WAV audio
   whisper-local[:<model>] a Whisper server on this Mac (whisper.cpp or faster-whisper),
@@ -21,6 +22,7 @@ import base64
 import io
 import ipaddress
 import math
+import os
 import re
 import time
 import wave
@@ -54,6 +56,7 @@ LANGUAGES = {
     "pl": "Polish",
     "tr": "Turkish",
     "uk": "Ukrainian",
+    "ur": "Urdu",
 }
 _CODE = re.compile(r"^[a-z]{2,3}$")
 
@@ -77,7 +80,13 @@ def language_name(code: str | None) -> str:
     return LANGUAGES.get(base, base)
 
 
-VENDOR_LABELS = {"openai": "OpenAI", "groq": "Groq", "deepseek": "DeepSeek", "gemini": "Gemini"}
+VENDOR_LABELS = {
+    "cloudflare": "Cloudflare",
+    "openai": "OpenAI",
+    "groq": "Groq",
+    "deepseek": "DeepSeek",
+    "gemini": "Gemini",
+}
 
 
 class MissingSTTKey(RuntimeError):
@@ -335,6 +344,52 @@ class DeepSeekTranscription:
         return (resp.json().get("text") or "").strip()
 
 
+class CloudflareTranscription:
+    """Workers AI accepts a base64 WAV and returns text in a result envelope."""
+
+    name = "cloudflare:whisper-large-v3-turbo"
+    origin = "https://api.cloudflare.com"
+
+    def __init__(self, api_key: str | None, language: str):
+        self._key = api_key
+        self.language = normalize_language(language)
+        self.last_ms = 0.0
+
+    @staticmethod
+    def account_id() -> str:
+        account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+            raise ValueError("Set CLOUDFLARE_ACCOUNT_ID to the 32-character account ID")
+        return account
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        if not self._key:
+            raise MissingSTTKey(self.name)
+        account = self.account_id()
+        url = f"{self.origin}/client/v4/accounts/{account}/ai/run/@cf/openai/whisper-large-v3-turbo"
+        body = {"audio": base64.b64encode(pcm_to_wav(pcm, rate)).decode("ascii"), "task": "transcribe"}
+        if self.language:
+            body["language"] = self.language
+        start = time.perf_counter()
+        try:
+            response = await client(self.origin).post(
+                url, headers={"Authorization": f"Bearer {self._key}"}, json=body, follow_redirects=False
+            )
+        except httpx.HTTPError:
+            raise RuntimeError("Cloudflare transcription request failed") from None
+        self.last_ms = (time.perf_counter() - start) * 1000
+        if response.status_code != 200:
+            raise RuntimeError(f"Cloudflare transcription HTTP {response.status_code}")
+        try:
+            data = response.json()
+            if data["success"] is True and isinstance(text := data["result"]["text"], str):
+                return text.strip()
+        except (KeyError, TypeError, ValueError):
+            # Never echo the response body, transcript or account URL in errors.
+            raise RuntimeError("Invalid Cloudflare transcription response") from None
+        raise RuntimeError("Cloudflare transcription rejected")
+
+
 class FakeSTT:
     def __init__(self, text: str = ""):
         self.text = text
@@ -360,6 +415,8 @@ def make_stt(spec: str, config: Config) -> STT:
     language = getattr(config, "stt_language", "")
     if vendor == "fake":
         return FakeSTT(model)
+    if vendor == "cloudflare" and model == "whisper-large-v3-turbo":
+        return CloudflareTranscription(config.api_key(vendor), language)
     if is_local(spec):
         return LocalTranscription(spec, language)
     if vendor == LOCAL_VENDOR:

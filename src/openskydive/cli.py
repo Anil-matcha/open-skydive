@@ -264,6 +264,7 @@ def _local_up(local: list[tuple[str, str]]) -> set[str]:
 
 
 KEY_ENV_FOR = {
+    "cloudflare": "CLOUDFLARE_API_TOKEN",
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
@@ -510,7 +511,16 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             return f"{cfg.stt}, audio stays on this computer{lang} (not ready)", why
         return f"{cfg.stt}, audio stays on this computer{lang} (model ready)", None
     if vendor != LOCAL_VENDOR:
-        where = "sent to " + (cfg.base_url(vendor) or vendor)
+        if vendor == "cloudflare":
+            from .audio.stt import CloudflareTranscription
+
+            where = "sent to " + CloudflareTranscription.origin
+            try:
+                CloudflareTranscription.account_id()
+            except ValueError as exc:
+                return f"{cfg.stt}, audio is {where}{lang} (account missing or invalid)", str(exc)
+        else:
+            where = "sent to " + (cfg.base_url(vendor) or vendor)
         key = _key_vendor(cfg.stt)
         missing = key is not None and cfg.api_key(key) is None
         line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
@@ -989,6 +999,8 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 def cmd_run(args) -> int:
     cfg = _config_from_args(args)
+    if getattr(args, "voice_queue", False) and not args.voice_loop:
+        raise SystemExit("--voice-queue requires --voice-loop")
     if getattr(args, "voice_loop", False) or getattr(args, "voice_model", None):
         if sys.platform != "win32" or not args.live or not (args.voice or args.voice_file):
             raise SystemExit("--voice-loop and --voice-model require Windows live voice mode")
@@ -1257,6 +1269,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-loop", action="store_true", help="keep listening between Windows voice commands")
+    r.add_argument("--voice-queue", action="store_true", help="queue Windows follow-ups addressed to OpenSkydive")
     r.add_argument("--voice-model", type=Path, help="local faster-whisper tiny.en directory for Windows voice")
     r.add_argument("--voice-review-model", type=Path, help="optional local model for uncertain English speech")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
