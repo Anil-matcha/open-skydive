@@ -1,6 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod chinese_font;
+mod labels;
+
 use eframe::egui;
+use labels::{ENGLISH, Labels, SIMPLIFIED, TRADITIONAL};
 use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 #[cfg(target_os = "windows")]
@@ -30,6 +34,8 @@ fn main() {
 }
 
 struct DesktopApp {
+    labels: &'static Labels,
+    tried_font: bool,
     task: String,
     target_app: String,
     brain_url: String,
@@ -53,11 +59,11 @@ enum RunMode {
 }
 
 impl RunMode {
-    fn label(self) -> &'static str {
+    fn label(self, labels: &Labels) -> &'static str {
         match self {
-            Self::DryRun => "Dry run",
-            Self::Background => "Background · one app",
-            Self::Guide => "Guide",
+            Self::DryRun => labels.dry_run,
+            Self::Background => labels.background,
+            Self::Guide => labels.guide,
         }
     }
 
@@ -74,12 +80,14 @@ impl DesktopApp {
     fn new() -> Self {
         let (events_tx, events_rx) = mpsc::channel();
         let mut app = Self {
+            labels: &ENGLISH,
+            tried_font: false,
             task: String::new(),
             target_app: String::new(),
             brain_url: "ws://127.0.0.1:8765/v1/session".into(),
             mode: RunMode::DryRun,
             confirm_share: false,
-            status: "Checking the local brain…".into(),
+            status: ENGLISH.checking.into(),
             lines: Vec::new(),
             running: false,
             connected: false,
@@ -92,19 +100,42 @@ impl DesktopApp {
         app
     }
 
+    fn language_menu(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("language")
+            .selected_text(self.labels.language)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.labels, &ENGLISH, ENGLISH.language);
+                if !self.tried_font {
+                    self.tried_font = true;
+                    if chinese_font::install(ui.ctx()) {
+                        // New fonts take effect at the start of the next frame.
+                        ui.spinner();
+                        return;
+                    }
+                }
+                if chinese_font::available(ui.ctx()) {
+                    for labels in [&SIMPLIFIED, &TRADITIONAL] {
+                        ui.selectable_value(&mut self.labels, labels, labels.language);
+                    }
+                } else {
+                    ui.weak("Chinese requires a system font. See clients/README.md.");
+                }
+            });
+    }
+
     fn ensure_brain(&mut self) {
         if brain_is_up(&self.brain_url) {
             self.connected = true;
-            self.status = "Brain connected".into();
+            self.status = self.labels.connected.into();
             return;
         }
         if self.brain_url.trim() != "ws://127.0.0.1:8765/v1/session" {
             self.connected = false;
-            self.status = "The configured brain URL is unreachable. Check the URL or start that brain.".into();
+            self.status = self.labels.unreachable.into();
             return;
         }
         if self.brain.is_some() {
-            self.status = "Starting the bundled brain…".into();
+            self.status = self.labels.starting_brain.into();
             return;
         }
         match bundled_brain_command() {
@@ -120,15 +151,15 @@ impl DesktopApp {
                 match command.spawn() {
                     Ok(child) => {
                         self.brain = Some(child);
-                        self.status = "Starting the bundled brain…".into();
+                        self.status = self.labels.starting_brain.into();
                     }
                     Err(error) => {
-                        self.status = format!("Could not start the bundled brain: {error}");
+                        self.status = format!("{} {error}", self.labels.brain_error);
                     }
                 }
             }
             None => {
-                self.status = source_brain_hint().into();
+                self.status = format!("{} {}", self.labels.source_hint, SOURCE_BRAIN_COMMAND);
             }
         }
     }
@@ -139,18 +170,18 @@ impl DesktopApp {
             return;
         }
         if self.mode == RunMode::Background && self.target_app.trim().is_empty() {
-            self.status = "Background mode needs an app name.".into();
+            self.status = self.labels.needs_app.into();
             return;
         }
         if !brain_is_up(&self.brain_url) {
             self.connected = false;
             self.ensure_brain();
-            self.status = "Waiting for the brain. Try Run again in a moment.".into();
+            self.status = self.labels.waiting.into();
             return;
         }
 
         let Some(client) = client_executable() else {
-            self.status = "The platform client binary is missing beside this app.".into();
+            self.status = self.labels.missing_client.into();
             return;
         };
         let mode = self.mode;
@@ -160,7 +191,7 @@ impl DesktopApp {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         self.running = true;
-        self.status = "Starting task…".into();
+        let labels = self.labels;
         self.lines.clear();
 
         thread::spawn(move || {
@@ -185,7 +216,7 @@ impl DesktopApp {
             let mut child = match command.spawn() {
                 Ok(child) => child,
                 Err(error) => {
-                    let _ = tx.send(format!("Could not start client: {error}"));
+                    let _ = tx.send(format!("{} {error}", labels.client_error));
                     let _ = tx.send("__RUN_FINISHED__".into());
                     return;
                 }
@@ -201,17 +232,17 @@ impl DesktopApp {
                 if cancel.load(Ordering::Relaxed) {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = tx.send("Task stopped.".into());
+                    let _ = tx.send(labels.task_stopped.into());
                     break;
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        let _ = tx.send(format!("Client exited with {status}."));
+                        let _ = tx.send(format!("{} {status}", labels.exited));
                         break;
                     }
                     Ok(None) => thread::sleep(Duration::from_millis(100)),
                     Err(error) => {
-                        let _ = tx.send(format!("Could not check task status: {error}"));
+                        let _ = tx.send(format!("{} {error}", labels.status_error));
                         break;
                     }
                 }
@@ -223,7 +254,6 @@ impl DesktopApp {
     fn stop_task(&mut self) {
         if let Some(cancel) = &self.cancel {
             cancel.store(true, Ordering::Relaxed);
-            self.status = "Stopping task…".into();
         }
     }
 
@@ -236,19 +266,27 @@ impl DesktopApp {
             self.brain = None;
         }
         self.connected = brain_is_up(&self.brain_url);
-        if self.connected && !self.running {
-            self.status = "Brain connected".into();
-        } else if !self.connected && !self.running {
-            self.status = "Brain not connected".into();
+        if self.running {
+            let stopping = self.cancel.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed));
+            self.status = if stopping {
+                self.labels.stopping_task
+            } else {
+                self.labels.starting_task
+            }
+            .into();
+        } else if self.connected {
+            self.status = self.labels.connected.into();
+        } else {
+            self.status = self.labels.disconnected.into();
         }
         while let Ok(line) = self.events_rx.try_recv() {
             if line == "__RUN_FINISHED__" {
                 self.running = false;
                 self.cancel = None;
                 self.status = if self.connected {
-                    "Brain connected · task finished"
+                    self.labels.connected_finished
                 } else {
-                    "Task finished"
+                    self.labels.finished
                 }
                 .into();
             } else {
@@ -273,92 +311,107 @@ impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("OpenSkydive");
-            ui.label("Give your desktop a task. Start in dry run to preview the steps.");
+            ui.horizontal(|ui| {
+                ui.heading("OpenSkydive");
+                self.language_menu(ui);
+            });
+            let labels = self.labels;
+            ui.label(labels.intro);
             ui.add_space(12.0);
 
             ui.horizontal(|ui| {
-                ui.label("Status");
-                let color = if self.connected { egui::Color32::from_rgb(42, 139, 92) } else { egui::Color32::from_rgb(190, 113, 45) };
+                ui.label(labels.status);
+                let color = if self.connected {
+                    egui::Color32::from_rgb(42, 139, 92)
+                } else {
+                    egui::Color32::from_rgb(190, 113, 45)
+                };
                 ui.colored_label(color, &self.status);
             });
             ui.horizontal(|ui| {
-                ui.label("Brain URL");
+                ui.label(labels.brain_url);
                 ui.add(egui::TextEdit::singleline(&mut self.brain_url).desired_width(380.0));
-                if ui.button("Reconnect").clicked() {
+                if ui.button(labels.reconnect).clicked() {
                     self.ensure_brain();
                 }
             });
             ui.add_space(8.0);
 
-            ui.label("Task");
-            ui.add(egui::TextEdit::multiline(&mut self.task)
-                .hint_text("For example: open Notepad and type hello")
-                .desired_rows(4)
-                .desired_width(f32::INFINITY));
+            ui.label(labels.task);
+            ui.add(
+                egui::TextEdit::multiline(&mut self.task)
+                    .hint_text(labels.task_hint)
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY),
+            );
 
             ui.horizontal(|ui| {
-                ui.label("Mode");
+                ui.label(labels.mode);
                 egui::ComboBox::from_id_salt("run-mode")
-                    .selected_text(self.mode.label())
+                    .selected_text(self.mode.label(labels))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.mode, RunMode::DryRun, RunMode::DryRun.label());
-                        ui.selectable_value(&mut self.mode, RunMode::Background, RunMode::Background.label());
-                        ui.selectable_value(&mut self.mode, RunMode::Guide, RunMode::Guide.label());
+                        ui.selectable_value(&mut self.mode, RunMode::DryRun, RunMode::DryRun.label(labels));
+                        ui.selectable_value(&mut self.mode, RunMode::Background, RunMode::Background.label(labels));
+                        ui.selectable_value(&mut self.mode, RunMode::Guide, RunMode::Guide.label(labels));
                     });
             });
             if self.mode == RunMode::Background {
                 ui.horizontal(|ui| {
-                    ui.label("App name");
-                    ui.add(egui::TextEdit::singleline(&mut self.target_app)
-                        .hint_text("For example: notepad.exe")
-                        .desired_width(300.0));
+                    ui.label(labels.app_name);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.target_app)
+                            .hint_text(labels.app_hint)
+                            .desired_width(300.0),
+                    );
                 });
-                ui.label("Background mode shares and operates only this app's windows.");
+                ui.label(labels.background_scope);
             } else {
-                ui.label("Optional app name limits capture to that app's windows.");
+                ui.label(labels.optional_app);
                 ui.horizontal(|ui| {
-                    ui.label("App name");
-                    ui.add(egui::TextEdit::singleline(&mut self.target_app)
-                        .hint_text("Leave empty to use the full screen")
-                        .desired_width(300.0));
+                    ui.label(labels.app_name);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.target_app)
+                            .hint_text(labels.full_screen_hint)
+                            .desired_width(300.0),
+                    );
                 });
             }
 
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let run = ui.add_enabled(!self.running && !self.task.trim().is_empty(), egui::Button::new("Run task"));
+                let run = ui.add_enabled(
+                    !self.running && !self.task.trim().is_empty(),
+                    egui::Button::new(labels.run),
+                );
                 if run.clicked() {
                     if self.mode == RunMode::Background && self.target_app.trim().is_empty() {
-                        self.status = "Background mode needs an app name.".into();
+                        self.status = self.labels.needs_app.into();
                     } else {
                         self.confirm_share = true;
                     }
                 }
-                if ui.add_enabled(self.running, egui::Button::new("Stop")).clicked() { self.stop_task(); }
+                if ui.add_enabled(self.running, egui::Button::new(labels.stop)).clicked() {
+                    self.stop_task();
+                }
             });
 
             if self.confirm_share {
                 let response = egui::Modal::new(egui::Id::new("share-confirmation")).show(ctx, |ui| {
-                    ui.heading("Confirm screen sharing");
-                    let scope = if self.target_app.trim().is_empty() {
-                        "the full screen"
-                    } else {
-                        "the selected app's windows"
-                    };
-                    let accessibility = if self.target_app.trim().is_empty() {
-                        "No app accessibility tree is requested."
-                    } else {
-                        "Accessibility text from that app may also be sent."
-                    };
-                    ui.label(format!("This task sends {scope} and your task text to the local brain at {}.", self.brain_url));
+                    ui.heading(labels.confirm);
+                    let (scope, accessibility) = labels.sharing_notice(&self.target_app);
+                    ui.label(scope);
+                    ui.monospace(&self.brain_url);
                     ui.label(accessibility);
-                    ui.label("The configured model provider may receive that information. Sharing lasts until this run ends.");
-                    ui.label("This desktop client connects to a local brain only. Press Esc twice or Stop to end the run.");
-                    ui.label("Risky steps that need confirmation are denied.");
+                    ui.label(labels.provider);
+                    ui.label(labels.end_sharing);
+                    ui.label(labels.denied);
                     ui.horizontal(|ui| {
-                        (ui.button("Share and start").clicked(), ui.button("Cancel").clicked())
-                    }).inner
+                        (
+                            ui.button(labels.share_start).clicked(),
+                            ui.button(labels.cancel).clicked(),
+                        )
+                    })
+                    .inner
                 });
                 let (start, cancel) = response.inner;
                 if start {
@@ -370,26 +423,32 @@ impl eframe::App for DesktopApp {
             }
 
             ui.add_space(10.0);
-            egui::CollapsingHeader::new("Safety and setup").default_open(true).show(ui, |ui| {
-                ui.label("Dry run and Guide never type or click. Background mode is limited to the selected app.");
-                ui.label("This client denies actions that need a confirmation. The task output will say when a step was denied.");
-                ui.label("The brain uses your configured provider and keys. Configure them in config.toml or the environment before running tasks.");
-                if cfg!(target_os = "linux") {
-                    ui.label("Linux desktop windows require X11 or a Wayland compositor with the eframe runtime libraries installed.");
-                }
-            });
+            egui::CollapsingHeader::new(labels.safety)
+                .id_salt("safety-setup")
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.label(labels.mode_safety);
+                    ui.label(labels.confirmation_safety);
+                    ui.label(labels.setup);
+                    if cfg!(target_os = "linux") {
+                        ui.label(labels.linux_setup);
+                    }
+                });
 
             ui.add_space(8.0);
-            ui.label("Task output");
-            egui::ScrollArea::vertical().stick_to_bottom(true).max_height(210.0).show(ui, |ui| {
-                if self.lines.is_empty() {
-                    ui.weak("Run a task to see its connection, sharing notice, and step results here.");
-                } else {
-                    for line in &self.lines {
-                        ui.monospace(line);
+            ui.label(labels.output);
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(true)
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    if self.lines.is_empty() {
+                        ui.weak(labels.output_hint);
+                    } else {
+                        for line in &self.lines {
+                            ui.monospace(line);
+                        }
                     }
-                }
-            });
+                });
         });
         ctx.request_repaint_after(Duration::from_secs(1));
     }
@@ -424,19 +483,13 @@ fn brain_is_up(url: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn source_brain_hint() -> &'static str {
-    "Brain not running. In the project folder, start .venv\\Scripts\\python.exe -m openskydive.cli serve."
-}
+const SOURCE_BRAIN_COMMAND: &str = r".venv\Scripts\python.exe -m openskydive.cli serve";
 
 #[cfg(target_os = "linux")]
-fn source_brain_hint() -> &'static str {
-    "Brain not running. In the project folder, start it with `make brain`."
-}
+const SOURCE_BRAIN_COMMAND: &str = "make brain";
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn source_brain_hint() -> &'static str {
-    "Brain not running. Start it with the project's brain command."
-}
+const SOURCE_BRAIN_COMMAND: &str = "python -m openskydive.cli serve";
 
 #[cfg(target_os = "windows")]
 fn client_executable() -> Option<PathBuf> {
@@ -500,4 +553,29 @@ fn bundled_brain_command() -> Option<(PathBuf, Vec<String>)> {
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn bundled_brain_command() -> Option<(PathBuf, Vec<String>)> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translated_mode_labels_keep_the_same_client_arguments() {
+        for (mode, en, simplified, traditional, argument) in [
+            (RunMode::DryRun, "Dry run", "模拟运行", "模擬執行", "dry-run"),
+            (
+                RunMode::Background,
+                "Background · one app",
+                "后台运行 · 单个应用",
+                "背景執行 · 單一應用程式",
+                "background",
+            ),
+            (RunMode::Guide, "Guide", "操作指引", "操作指引", "guide"),
+        ] {
+            assert_eq!(mode.label(&ENGLISH), en);
+            assert_eq!(mode.label(&SIMPLIFIED), simplified);
+            assert_eq!(mode.label(&TRADITIONAL), traditional);
+            assert_eq!(mode.argument(), argument);
+        }
+    }
 }

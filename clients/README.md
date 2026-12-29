@@ -22,6 +22,22 @@ packaging: `windows/README.md`. The MSI adds a Start Menu shortcut to the
 desktop task window. The Linux AppImage opens the same window from its desktop
 entry and starts its bundled brain for the app's lifetime.
 
+### Desktop language
+
+Open the **English** menu next to **OpenSkydive** to choose **简体中文**
+(Simplified Chinese) or **繁體中文** (Traditional Chinese). The choice lasts
+until you close the window. It changes the task controls, status and sharing
+prompts. The window passes task text through unchanged and shows the platform
+client's output in its original language.
+
+The menu looks for a Chinese font on your computer the first time you open it.
+On Windows it checks for Microsoft YaHei, Microsoft JhengHei or SimSun. On
+Linux it checks common system locations for Noto Sans CJK or WenQuanYi Zen Hei.
+If only English is available, install a supported font (for example,
+`fonts-noto-cjk` on Debian or Ubuntu) and restart the window.
+
+### Testing with fakes
+
 Every test runs on any OS: the OS seams (`core/src/backend.rs`: capture,
 accessibility, input, process identity) have fakes (`core/src/fakes.rs`) that
 never capture the real screen or touch the real pointer or keyboard. The
