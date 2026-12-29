@@ -94,6 +94,7 @@ def _key_vendor(spec: str) -> str | None:
         "claude": "anthropic",
         "google": "gemini",
         "gemini-live": "gemini",
+        "gemini-duplex": "gemini",
         "gemini-computer-use": "gemini",
         "openai-realtime": "openai",
         "realtime": "openai",

@@ -17,6 +17,7 @@ VENDOR_ALIASES = {
     "claude": "anthropic",
     "google": "gemini",
     "gemini-live": "gemini",
+    "gemini-duplex": "gemini",
     "gemini-computer-use": "gemini",
     "openai-decisions": "openai",
     "openai-realtime": "openai",

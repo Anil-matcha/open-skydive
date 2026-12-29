@@ -29,6 +29,7 @@ __all__ = [
 DEFAULT_LIVE = "gemini-live:gemini-4-live"
 LIVE_VENDORS = {
     "gemini-live": "gemini",
+    "gemini-duplex": "gemini_duplex",
     "gemini": "gemini",
     "openai-realtime": "openai",
     "realtime": "openai",

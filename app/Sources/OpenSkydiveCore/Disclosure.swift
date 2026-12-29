@@ -12,7 +12,7 @@ public enum Disclosure {
         case "openai", "openai-realtime", "realtime": return "OpenAI"
         case "chatgpt", "codex": return "OpenAI"  // ChatGPT plan: screenshots go to OpenAI through the Codex CLI
         case "anthropic": return "Anthropic"
-        case "gemini", "gemini-live", "gemini-computer-use": return "Google"
+        case "gemini", "gemini-live", "gemini-duplex", "gemini-computer-use": return "Google"
         case "gemini-decision": return "Google"
         case "typesafe": return "TypeSafe"
         case "deepseek": return "DeepSeek"

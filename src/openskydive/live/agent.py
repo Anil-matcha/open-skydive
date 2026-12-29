@@ -753,7 +753,10 @@ class LiveAgent:
             "audio_s": round(m.audio_s, 1),
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
-            "cost_usd": round(m.usage.cost(self.backend.model), 5),
+            "cost_usd": round(
+                m.usage.cost(self.backend.model) + float(getattr(self.backend, "duration_cost_usd", 0.0)),
+                5,
+            ),
             "resolver": dict(self.resolver.stats),
             "decisions": m.decisions,
             "interrupts": m.interrupts,
