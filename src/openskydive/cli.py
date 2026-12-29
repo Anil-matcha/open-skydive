@@ -69,12 +69,15 @@ def _key_vendor(spec: str) -> str | None:
         "ollama",
         "lmstudio",
         "vllm",
+        "rapid-mlx",
         "openai-compatible",
         "nemotron",
         "whisper-local",
         "chatgpt",
         "codex",
         "claudecode",
+        "claude-code",
+        "claude-plan",
     }:
         return None
     if vendor == "structured":
@@ -87,6 +90,7 @@ def _key_vendor(spec: str) -> str | None:
         "gemini-decision": "gemini",
         "gemini": "gemini",
         "jev": "typesafe",
+        "clef": "cloudflare",
         "claude": "anthropic",
         "google": "gemini",
         "gemini-live": "gemini",
@@ -196,7 +200,11 @@ def _is_loopback(url: str) -> bool:
         return False
 
 
-def _local_server_status(r, url: str) -> str:
+# `owned_by` that /models reports, per local server that shares a default port with another.
+SERVER_OWNERS = {"vllm": "vllm", "rapid-mlx": "rapid-mlx"}
+
+
+def _local_server_status(r, url: str, vendor: str = "") -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
     try:
@@ -210,6 +218,11 @@ def _local_server_status(r, url: str) -> str:
         return f"reachable at {url} (0 models)"
     if not isinstance(data, list):
         return f"unexpected response ({url})"
+    owners = {o for m in data if isinstance(m, dict) and isinstance(o := m.get("owned_by"), str)}
+    other = next((v for v, o in SERVER_OWNERS.items() if v != vendor and o in owners), None)
+    if vendor in SERVER_OWNERS and other and SERVER_OWNERS[vendor] not in owners:
+        name = LOCAL_SERVERS[other][0]
+        return f"reachable at {url} ({len(data)} models, served by {name}: use --provider {other}:<model>)"
     return f"reachable at {url} ({len(data)} models)"
 
 
@@ -222,7 +235,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
         httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
     ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
+        for vendor in ("ollama", "lmstudio", "vllm", "rapid-mlx"):
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
@@ -231,7 +244,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
             c = local_c if _is_loopback(url) else remote_c
             try:
                 r = await c.get(f"{url}/models")
-                out.append((vendor, _local_server_status(r, url)))
+                out.append((vendor, _local_server_status(r, url, vendor)))
             except Exception:
                 out.append((vendor, f"not running ({url})"))
     return out
@@ -241,6 +254,7 @@ LOCAL_SERVERS = {
     "ollama": ("Ollama", "ollama serve"),
     "lmstudio": ("LM Studio", "start the server in LM Studio"),
     "vllm": ("vLLM", "vllm serve <model>"),
+    "rapid-mlx": ("Rapid-MLX", "rapid-mlx serve <model> --port 8000"),
 }
 
 
@@ -651,7 +665,7 @@ def cmd_doctor(args) -> int:
 
 
 # ------------------------------------------------------------------------- run
-async def _run_async(args, cfg: Config) -> int:
+async def _run_async(args, cfg: Config, speaker=None) -> int:
     from .act.backend import make_input_backend
     from .act.executor import Executor
     from .brain import Brain, BrainConfig, Printer, timing_table
@@ -670,7 +684,12 @@ async def _run_async(args, cfg: Config) -> int:
 
     live = bool(args.live)
     clock = SessionClock()
-    out = Printer(clock)
+    if speaker:
+        from .audio.speak import SpeakingPrinter
+
+        out = SpeakingPrinter(clock, speaker)
+    else:
+        out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"openskydive {__version__} | mode={mode} | session {tele.session_id}")
@@ -886,6 +905,8 @@ async def _run_async(args, cfg: Config) -> int:
             + (f": {result.summary}" if result.summary else "")
             + (f" [{result.error}]" if result.error else "")
         )
+    if speaker:
+        out.finish(result.status, result.summary)
     print(
         "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
         "disp=dispatch app=app response fb=feedback"
@@ -992,11 +1013,22 @@ def cmd_run(args) -> int:
             if answer.strip() != "live":
                 print("aborted")
                 return 2
+    speaker = None
+    if getattr(args, "speak", False):
+        from .audio.speak import make_speaker
+
+        try:
+            speaker = make_speaker()
+        except (RuntimeError, OSError) as exc:
+            print(f"spoken replies unavailable: {exc}")
     try:
-        return asyncio.run(_run_async(args, cfg))
+        return asyncio.run(_run_async(args, cfg, speaker))
     except KeyboardInterrupt:
         print("\nstopped (Ctrl+C); held keys released")
         return 130
+    finally:
+        if speaker:
+            speaker.close()
 
 
 # ---------------------------------------------------------------------- replay
@@ -1220,7 +1252,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
     r.add_argument(
         "--decider",
-        help="local | openai:gpt-6-luna | gemini-decision[:model] | structured:<provider> | jev | nemotron[:model]",
+        help="local | openai:gpt-6-luna | gemini-decision[:model] | structured:<provider> | jev | clef[:model] | nemotron[:model]",
     )
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
@@ -1228,6 +1260,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice-model", type=Path, help="local faster-whisper tiny.en directory for Windows voice")
     r.add_argument("--voice-review-model", type=Path, help="optional local model for uncertain English speech")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
+    r.add_argument(
+        "--speak", action="store_true", help="read replies aloud with the system voice (Windows, macOS, Linux)"
+    )
     r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe or deepseek:asr, or "

@@ -737,3 +737,104 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+# ------------------------------------------- diagnostics and transport hardening
+def test_retriable_codex_error_is_logged_and_redacted_without_stopping_turn(capsys):
+    secret = "sk-test-secret-value-12345678"
+
+    async def turn(t):
+        await t.from_codex.put(
+            note(
+                "error",
+                willRetry=True,
+                error={"message": f"retrying after upstream 503 with key {secret}"},
+            )
+        )
+        await t.from_codex.put(
+            {
+                "id": 7,
+                **note(
+                    "item/tool/call",
+                    callId="c",
+                    tool="openskydive_commands",
+                    arguments={"lines": ['say "2"', 'done "answered"']},
+                ),
+            }
+        )
+        await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "completed"}))
+
+    async def consume(p):
+        return [c async for c in p.stream(MSGS, images=[FRAME])]
+
+    chunks, _ = run_memory(turn, consume)
+    assert chunks == ['say "2"\n', 'done "answered"\n']
+    err = capsys.readouterr().err
+    assert "willRetry=True" in err
+    assert "[redacted]" in err
+    assert secret not in err
+    assert "turn started:" in err and "turn completed: status=completed" in err
+    assert "open a new Safari tab" not in err  # prompts are never logged
+    assert 'say "2"' not in err  # command contents are never logged
+
+
+def test_non_retriable_string_error_is_redacted_and_raises():
+    secret = "sk-test-nonretry-987654321"
+
+    async def turn(t):
+        await t.from_codex.put(note("error", willRetry=False, error=f"bad key {secret}"))
+
+    async def consume(p):
+        with pytest.raises(ProviderError) as exc_info:
+            async for _ in p.stream(MSGS):
+                pass
+        return str(exc_info.value)
+
+    msg, _ = run_memory(turn, consume)
+    assert "[redacted]" in msg and secret not in msg
+
+
+def test_drain_stderr_survives_oversized_line():
+    async def go():
+        transport = chatgpt.ProcessTransport(["codex", "app-server"])
+        reader = asyncio.StreamReader(limit=16)
+        reader.feed_data(b"x" * 64 + b"\nfinal err\n")
+        reader.feed_eof()
+        transport.proc = SimpleNamespace(stderr=reader)
+        await transport._drain_stderr()
+        return transport.stderr_tail()
+
+    assert asyncio.run(go()) == "final err"
+
+
+def test_process_transport_send_serializes_concurrent_writes():
+    class FakeStdin:
+        def __init__(self):
+            self.chunks = []
+            self.in_drain = False
+
+        def is_closing(self):
+            return False
+
+        def write(self, data):
+            self.chunks.append(data)
+
+        async def drain(self):
+            assert not self.in_drain, "concurrent drain() calls are not allowed"
+            self.in_drain = True
+            await asyncio.sleep(0.01)
+            self.in_drain = False
+
+    async def go():
+        transport = chatgpt.ProcessTransport(["codex", "app-server"])
+        fake_stdin = FakeStdin()
+        transport.proc = SimpleNamespace(stdin=fake_stdin)
+        await asyncio.gather(
+            transport.send({"id": 1, "method": "a"}),
+            transport.send({"id": 2, "method": "b"}),
+            transport.send({"id": 3, "method": "c"}),
+        )
+        return [json.loads(c) for c in fake_stdin.chunks]
+
+    sent = asyncio.run(go())
+    assert {m["id"] for m in sent} == {1, 2, 3}

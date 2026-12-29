@@ -1,4 +1,4 @@
-# Contributing
+## Contributing
 
 Thanks for helping. A few rules keep this project safe to run on people's machines.
 

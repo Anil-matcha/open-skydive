@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-latest }
+          - { name: macos, os: macos-15-intel }
           - { name: ubuntu, os: ubuntu-latest }
           - { name: windows, os: windows-latest }
     steps:
@@ -91,7 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-latest }
+          - { name: macos, os: macos-15-intel }
           - { name: ubuntu, os: ubuntu-latest }
           - { name: windows, os: windows-latest }
     defaults:
@@ -160,6 +160,7 @@ jobs:
 
   swift:
     name: swift
+    # Swift UI tests exercise Metal-backed behavior and require Apple Silicon.
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -177,7 +178,7 @@ jobs:
   # it writes the app's settings, so `make ci` never runs it on a dev machine.
   install:
     name: install
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

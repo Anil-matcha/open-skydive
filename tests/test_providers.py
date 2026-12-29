@@ -113,6 +113,11 @@ def test_openrouter_and_compatible(mock, monkeypatch):
     collect(local, images=())
     assert seen[1].url.host == "localhost" and seen[1].url.port == 11434
     assert "authorization" not in seen[1].headers
+    rapid = get_provider("rapid-mlx:mlx-community/Qwen3.5-4B-MLX-4bit", cfg)
+    assert "".join(collect(rapid, images=())) == "wait 5\n"
+    assert (seen[2].url.host, seen[2].url.port, seen[2].url.path) == ("127.0.0.1", 8000, "/v1/chat/completions")
+    assert "authorization" not in seen[2].headers
+    assert json.loads(seen[2].content)["model"] == "mlx-community/Qwen3.5-4B-MLX-4bit"
 
 
 def test_deepseek_stream(mock, monkeypatch):
@@ -243,7 +248,7 @@ def test_working_folder_config_cannot_pick_where_voice_or_screen_go(tmp_path, mo
 def test_base_urls_refuse_credentials_and_remote_cleartext(monkeypatch):
     monkeypatch.delenv("OPENSKYDIVE_ALLOW_CLEARTEXT_BASE_URL", raising=False)
     cfg = Config()
-    for vendor in ("openai", "ollama", "lmstudio", "vllm", "openai-compatible"):
+    for vendor in ("openai", "ollama", "lmstudio", "vllm", "rapid-mlx", "openai-compatible"):
         cfg.base_url(vendor)  # every default passes
     for url in ("http://127.0.0.1:8000/v1", "http://[::1]:8000/v1", "https://api.example.com/v1/"):
         cfg.base_urls["x"] = url

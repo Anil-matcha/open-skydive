@@ -301,6 +301,15 @@ final class AppState: ObservableObject {
     @Published var draft = ""
     @Published var listening = false
     @Published var live = false
+    @Published var referenceApp: String?
+    var canShareReference: Bool {
+        live && status == .connected && captureMode == .screen && session?.canShareReference == true
+    }
+    var referenceRecipient: String {
+        let provider = session?.live?.provider ?? liveProvider
+        let vendor = provider.split(separator: ":").first.map(String.init) ?? ""
+        return Disclosure.company(vendor: vendor) ?? "your Live provider"
+    }
     @Published var liveDetail: String?
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
@@ -560,8 +569,9 @@ final class AppState: ObservableObject {
 
     /// The streaming indicator line, while connected.
     var sendingText: String {
-        Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal)
+        let main = Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
+                                        active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal)
+        return main + (referenceApp.map { ". Also sharing a window of \($0) with \(referenceRecipient)" } ?? "")
     }
 
     /// Apps Private mode can share: running apps with a Dock icon, not OpenSkydive.
@@ -599,8 +609,9 @@ final class AppState: ObservableObject {
     }
 
     var menuBarTitle: String {
-        Disclosure.menuBarTitle(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                                active: menuBarActivity.isActive)
+        let title = Disclosure.menuBarTitle(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
+                                             active: menuBarActivity.isActive)
+        return referenceApp == nil ? title : title + " + Window"
     }
 
     /// What the session gets: Demo forces dry run whatever the mode switch says.
@@ -807,6 +818,10 @@ final class AppState: ObservableObject {
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
         }
+        s.events.referenceChanged = { [weak self, weak s] name in
+            guard let self, let s, self.session === s else { return }
+            self.referenceApp = name
+        }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
             if l.on {
@@ -969,6 +984,7 @@ final class AppState: ObservableObject {
     func endLive(notify: Bool, error: String? = nil) {
         guard live else { return }
         live = false
+        session?.stopReference()
         liveDetail = error
         mic.stop()
         if notify { session?.stopLive() }
