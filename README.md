@@ -103,6 +103,9 @@ In the app, hold the talk shortcut (Control+Space by default), speak, and releas
 
 A fourth, **Guide**, explains and points at things on screen and never acts.
 
+In Live, refer to a control by the label shown in the app. For example, Live
+can distinguish `保存` (Save) from `保存为` (Save As) in the accessibility tree.
+
 ### Download and manage on-device speech models
 
 In the macOS app, open **Settings > Voice**. Download a model, select **Use** to make it the speech-to-text provider, or remove it there. For an installed Windows MSI, use the bundled command from PowerShell:
