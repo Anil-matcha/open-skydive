@@ -156,6 +156,8 @@ window again to resume. Stopping cannot recall images already delivered.
 3. Every line passes the safety gate first, then the executor on your machine.
 4. Fresh frames come back and the loop continues until the planner says it is done.
 
+If the planner replies with only `done` after an action, Open Skydive can check a fresh, unchanged screen while it waits for a slow app. If the screen changes during the check, the decider can receive one extra verification request. The check never repeats the action.
+
 Commands: `move`, `click`, `double`, `drag`, `scroll`, `type`, `press`, `wait`, `open`, `say`, `done`, plus element-by-number actions and on-screen drawing for Guide mode. Coordinates are screenshot pixels, mapped to screen points for you. Plain requests such as "scroll down", "next tab" or "open Safari" skip the model entirely. Add `--speak` to `run` to hear replies in the system voice (Windows, macOS, or Linux with spd-say or espeak-ng).
 
 ## Safety

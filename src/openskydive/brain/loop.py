@@ -1050,7 +1050,19 @@ class Brain:
         return answers[0].probability
 
     async def _verify_done(self, summary: str) -> float | None:
-        await self._settle()  # the done turn may have acted: judge the frame that shows it
+        posted = self._last_dispatch_t
+        frame = self.ring.newest()
+        if (
+            not self.cfg.dry_run
+            and posted is not None
+            and self._turn_verbs == {"done"}
+            and self._opened is None
+            and frame is not None
+            and max(frame.t, frame.meta.get("verified_t", frame.t)) > posted
+            and await self.ring.wait_change_after(posted, 0) is None
+        ):
+            return await self._verify_heartbeat(summary, frame, posted)
+        await self._settle()
         if why := self._app_check():
             self.print(f"done refused: {why}")
             self._log("done_check", ok=False, reason=why)
@@ -1059,9 +1071,38 @@ class Brain:
         frame = self.ring.newest()
         if frame is None:
             return None
+        return await self._done_probability(summary, frame, await self._app_state(frame))
+
+    async def _verify_heartbeat(self, summary: str, frame: Frame, posted: float) -> float | None:
+        state = await self._app_state(frame)
+        async with asyncio.TaskGroup() as checks:
+            change = checks.create_task(self.ring.wait_change_after(posted, self.cfg.app_response_timeout_s))
+            verdict = checks.create_task(self._done_probability(summary, frame, state))
+            await asyncio.wait((change, verdict), return_when=asyncio.FIRST_COMPLETED)
+            p = verdict.result() if verdict.done() else None
+            if p is not None and p >= self.cfg.done_threshold and p > 0.5:
+                change.cancel()
+            elif await change is not None:
+                verdict.cancel()
+
+        latest = self.ring.newest()
+        if latest is None or latest.t < frame.t or self.interrupted.is_set() or self.killswitch.stopped:
+            return None
+        latest_state = await self._app_state(latest)
+        if not verdict.cancelled() and latest.jpeg == frame.jpeg and latest_state == state:
+            return verdict.result()
+        p = await self._done_probability(summary, latest, latest_state)
+        current = self.ring.newest()
+        if current is None or current.t < latest.t or self.interrupted.is_set() or self.killswitch.stopped:
+            return None
+        if current.jpeg != latest.jpeg or await self._app_state(current) != latest_state:
+            return None
+        return p
+
+    async def _done_probability(self, summary: str, frame: Frame, state: str) -> float | None:
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: {summary}" + state,
             images=[frame],
         )
         if not answers or answers[0].probability is None:
