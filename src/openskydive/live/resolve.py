@@ -13,8 +13,8 @@ target and this module finds it.
 from __future__ import annotations
 
 import asyncio
-import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -102,9 +102,18 @@ INTERACTIVE = (
 
 
 def words(text: str) -> list[str]:
+    # Keep combining marks with their base letters, but never let a mark
+    # such as an emoji variation selector become a word on its own.
     out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    word = ""
+    for ch in unicodedata.normalize("NFC", text.lower()) + " ":
+        if ch.isalnum() or (word and unicodedata.category(ch).startswith("M")):
+            word += ch
+        elif word:
+            if word.isascii() and len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+                word = word[:-1]
+            out.append(word)
+            word = ""
     return out
 
 
@@ -123,8 +132,11 @@ class Found:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
 
 
+AX_TEXT_FIELDS = ("title", "label", "placeholder", "id", "value")
+
+
 def candidate_text(c: dict) -> str:
-    return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value"))
+    return " ".join(str(c.get(k) or "") for k in AX_TEXT_FIELDS)
 
 
 def describe(c: dict) -> str:
@@ -133,10 +145,16 @@ def describe(c: dict) -> str:
 
 
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) -> float:
-    cw = set(words(candidate_text(c)))
     if not target_words:
         s = 0.6 if roles else 0.0
+    elif any(not w.isascii() for w in target_words):
+        # Partial matches can reverse the intent (Не удалять vs Удалять).
+        # Require the whole localized label in a single accessibility field.
+        if not any(words(str(c.get(k) or "")) == target_words for k in AX_TEXT_FIELDS):
+            return 0.0
+        s = 1.0
     else:
+        cw = {w for w in words(candidate_text(c)) if w.isascii()}
         hit = sum(
             1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2)
         )

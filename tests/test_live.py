@@ -60,6 +60,41 @@ def test_match_ax_targets_and_ordinals():
     assert get("send button") is None
 
 
+def test_match_ax_does_not_lose_the_label_or_match_a_prefix():
+    cancel = dict(FIXTURE[2], label="取消")
+    save_as = dict(FIXTURE[2], label="保存为")
+    save = dict(FIXTURE[2], label="保存")
+    assert match_ax("保存 button", [cancel]) is None
+    assert match_ax("保存", [save_as]) is None
+    assert match_ax("保存", [save, dict(save, x=50)]) is None
+
+
+def test_match_ax_does_not_match_symbols_by_their_shared_variation_selector():
+    assert match_ax("❤\ufe0f", [dict(FIXTURE[2], label="⚙\ufe0f")]) is None
+
+
+def test_localized_target_needs_a_complete_match_in_one_ax_field():
+    save_as = dict(FIXTURE[2], label="Сохранить как")
+    assert match_ax("Сохранить", [save_as]) is None
+    assert match_ax("Сохранить как button", [save_as]) == (save_as, 1.0)
+    assert match_ax("Не удалять", [dict(FIXTURE[2], label="Удалять")]) is None
+    assert match_ax("保存 草稿", [dict(FIXTURE[2], label="保存", title="草稿")]) is None
+
+
+@pytest.mark.parametrize(
+    "target,label,other",
+    [("保存", "保存", "保存为"), ("Поиск", "ПОИСК", "Отмена"), ("Café", "Cafe\u0301", "Cafe"), ("कला", "कला", "कल")],
+)
+def test_live_finds_unicode_labels_in_ax_before_trying_vision(target, label, other):
+    button = dict(FIXTURE[2], label=label)
+    query = AsyncMock(return_value=[dict(button, label=other, x=50), button])
+    grounder = Mock(locate=AsyncMock(return_value=None))
+    resolver = Resolver(query, grounder, lambda: Frame(jpeg(), 1280, 831, 0.0))
+    found = asyncio.run(resolver.find(target, wait_s=0))
+    assert found and (found.via, found.x, found.y) == ("ax", 1200, 568)
+    grounder.locate.assert_not_awaited()
+
+
 def test_voiced_and_resample():
     assert voiced(tone(0.04)) and not voiced(silence(0.04))
     out = resample_pcm16(tone(0.1), 24000, 16000)
