@@ -1058,7 +1058,7 @@ class Brain:
             and self._turn_verbs == {"done"}
             and self._opened is None
             and frame is not None
-            and max(frame.t, frame.meta.get("verified_t", frame.t)) > posted
+            and frame.t > posted
             and await self.ring.wait_change_after(posted, 0) is None
         ):
             return await self._verify_heartbeat(summary, frame, posted)
@@ -1076,13 +1076,8 @@ class Brain:
     async def _verify_heartbeat(self, summary: str, frame: Frame, posted: float) -> float | None:
         state = await self._app_state(frame)
         async with asyncio.TaskGroup() as checks:
-            change = checks.create_task(self.ring.wait_change_after(posted, self.cfg.app_response_timeout_s))
             verdict = checks.create_task(self._done_probability(summary, frame, state))
-            await asyncio.wait((change, verdict), return_when=asyncio.FIRST_COMPLETED)
-            p = verdict.result() if verdict.done() else None
-            if p is not None and p >= self.cfg.done_threshold and p > 0.5:
-                change.cancel()
-            elif await change is not None:
+            if await self.ring.wait_change_after(posted, self.cfg.app_response_timeout_s) is not None:
                 verdict.cancel()
 
         latest = self.ring.newest()

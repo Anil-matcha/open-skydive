@@ -96,3 +96,43 @@ def test_done_checks_an_unchanged_screen_once():
 
 def test_cancel_joins_both_the_verifier_and_the_frame_wait():
     run_on_heartbeat(0.9, cancel=True)
+
+
+@pytest.mark.parametrize("new_pixels", [True, False], ids=["fresh-frame", "gate-timestamp-only"])
+def test_a_positive_verdict_cannot_hide_a_late_failure(new_pixels):
+    checked = []
+
+    class Judge(FakeDecider):
+        async def decide(self, questions, *, images=(), **kwargs):
+            if questions[0].name == "step_done":
+                checked.append(images[0].jpeg)
+                self.answers["step_done"] = 0.7 if images[0].jpeg == original.jpeg else 0.1
+            return await super().decide(questions, images=images, **kwargs)
+
+    brain, _, backend, _ = make(
+        ["click 10 10\n", 'done "checked"\n'],
+        decider=Judge({"risk": 0}),
+        max_turns=2,
+        dry_run=False,
+        early_done_threshold=0.8 if new_pixels else None,
+        app_response_timeout_s=0.15,
+    )
+    original = brain.ring.newest()
+
+    async def run():
+        task = asyncio.create_task(brain.run("Keep the box checked"))
+        while not clicks(backend) and not task.done():
+            await asyncio.sleep(0)
+        if new_pixels:
+            brain.ring.push(replace(original, t=brain.clock.now() + 0.01, changed=False))
+        else:
+            original.meta["verified_t"] = brain.clock.now() + 0.01
+        await asyncio.sleep(0.21)
+        brain.ring.push(replace(original, jpeg=b"unchecked", t=brain.clock.now(), meta={}, changed=new_pixels))
+        return await task
+
+    result = asyncio.run(asyncio.wait_for(run(), 2))
+    assert len(clicks(backend)) == 1
+    assert result.status == "unverified" and checked[-1] == b"unchecked"
+    if not new_pixels:
+        assert len(checked) == 1
