@@ -27,7 +27,7 @@ jpeg-encoder = "=0.6.1"
 # X11 (window list, root and Composite capture, Damage, XTest, XInput2), pure Rust.
 x11rb = { version = "=0.14.0", default-features = false, features = ["composite", "damage", "randr", "xinput", "xtest"] }
 # AT-SPI and the xdg-desktop-portal over D-Bus, pure Rust (async API via block_on).
-zbus = { version = "=6.9.0", default-features = false, features = ["default-rt", "proxy"] }
+zbus = { version = "=6.11.1", default-features = false, features = ["default-rt", "proxy"] }
 pipewire = { version = "=0.10.1", optional = true }
 serde.workspace = true
 
